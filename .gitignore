@@ -1,0 +1,22 @@
+/node_modules/
+/dist/
+/build/
+/release/
+*.log
+*.tmp
+.DS_Store
+Thumbs.db
+
+# Local data, exports, credentials and development settings
+workspace*.json
+*.mrp.json
+*.backup.json
+*.lnk
+.env
+.env.*
+*.pem
+*.p12
+*.pfx
+*.key
+/.claude/
+/Private/

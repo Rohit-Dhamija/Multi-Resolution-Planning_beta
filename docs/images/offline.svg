@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="134" height="24" viewBox="0 0 134 24" role="img" aria-labelledby="title">
+  <title id="title">Works offline</title>
+  <rect width="134" height="24" rx="6" fill="#fff0ef"/>
+  <g stroke="#ac2330" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <rect x="10" y="6" width="15" height="10" rx="1.5"/>
+    <path d="M8 18.5h19M14.5 11l2 2 4-4"/>
+  </g>
+  <text x="34" y="17" fill="#ac2330" font-family="Arial, Helvetica, sans-serif" font-weight="bold" font-size="14">Works offline</text>
+</svg>
