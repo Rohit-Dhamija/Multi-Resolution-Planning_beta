@@ -1,0 +1,253 @@
+/* Screen only: printing always uses the original document palette. */
+@media screen {
+  [data-theme='dark'] {
+    color-scheme: dark;
+    --canvas: #101a1c;
+    --paper: #19282a;
+    --ink: #e9f3f0;
+    --muted: #b1c6c3;
+    --faint: #9aafae;
+    --line: #3a5052;
+    --light-line: #304547;
+    --hover: #283d3f;
+    --selected: #23443d;
+    --green: #87dfbf;
+    --rust: #ffa39b;
+    --shadow: 0 1px 3px #0002, 0 4px 14px #0001;
+    --on-green: #0e322c;
+    --field: #132123;
+    --field-line: #64817f;
+    --error-bg: #442a2d;
+    --scene-mist: #193835;
+    --scene-sky: #2c5b69;
+    --scene-horizon: #e7c799;
+  }
+
+  /* Navigation, forms, dialogs and status. */
+  [data-theme='dark'] .topbar {
+    background: #0c3032;
+  }
+  [data-theme='dark'] .tabs button[aria-current='page'] {
+    box-shadow: inset 0 2px var(--green);
+  }
+  [data-theme='dark'] .date-tile {
+    border-color: var(--line);
+  }
+  [data-theme='dark']
+    :is(.date-tile span, .cal-days button[aria-pressed='true'], button.primary:not(.carry)) {
+    color: var(--on-green);
+  }
+  [data-theme='dark'] button.primary:not(.carry):hover:not(:disabled) {
+    background: #a6edcf;
+    border-color: #a6edcf;
+  }
+  [data-theme='dark'] button.danger {
+    color: #421618;
+  }
+  [data-theme='dark'] button.danger:hover:not(:disabled) {
+    background: #ffbbb3;
+    border-color: #ffbbb3;
+  }
+  [data-theme='dark'] :where(input:not([type='checkbox']), select, textarea) {
+    background: var(--field);
+    border-color: var(--field-line);
+  }
+  [data-theme='dark'] :is(input, textarea)::placeholder,
+  [data-theme='dark'] .quadrant .quick input::placeholder {
+    color: var(--faint);
+  }
+  [data-theme='dark'] dialog {
+    outline: 1px solid var(--line);
+    box-shadow: 0 24px 80px #0007;
+  }
+  [data-theme='dark'] dialog::backdrop {
+    background: #020b0ca8;
+  }
+  [data-theme='dark'] .segment {
+    background: var(--canvas);
+  }
+  [data-theme='dark'] .segment button:not(:disabled):hover {
+    background: var(--hover);
+  }
+  [data-theme='dark'] .segment button[aria-pressed='true'] {
+    background: var(--selected);
+    color: var(--green);
+  }
+  [data-theme='dark'] :is(.error-line, .hours-input [role='alert']) {
+    background: var(--error-bg);
+  }
+  [data-theme='dark'] .save-error {
+    background: var(--paper);
+    border-color: var(--rust);
+  }
+  [data-theme='dark'] .toast {
+    background: #214845;
+    border: 1px solid #568680;
+    box-shadow: 0 5px 24px #0005;
+  }
+
+  /* Day outline. */
+  [data-theme='dark'] .empty-day > svg.lucide {
+    color: var(--green);
+  }
+  [data-theme='dark'] .plan-body > .block-list > .quick:not(:focus-within) {
+    border-color: var(--field-line);
+  }
+  [data-theme='dark'] .quick:focus-within,
+  [data-theme='dark'] :is(.task-details, .quadrant) .quick:focus-within {
+    background: var(--field);
+    border-color: var(--green);
+    box-shadow: 0 0 0 3px #68e2bd28;
+  }
+  [data-theme='dark'] .quick.ready button.icon:first-child {
+    background: var(--green);
+    color: var(--on-green);
+  }
+  [data-theme='dark'] .task-line:is(:hover, :focus-within),
+  [data-theme='dark'] button.disclosure:not(:disabled):hover,
+  [data-theme='dark'] .task-line :is(.twist, .item-tools button):hover:not(:disabled) {
+    background: #c0eadc10;
+  }
+  [data-theme='dark'] .task-line .icon.twist {
+    color: var(--ink);
+  }
+  [data-theme='dark'] .task-line input[type='checkbox']:not(:checked) {
+    background: var(--field);
+    border-color: var(--faint);
+  }
+  [data-theme='dark'] .task-line input[type='checkbox']:checked::after {
+    border-color: var(--on-green);
+  }
+  [data-theme='dark'] .block-heading > .task-line {
+    background: #253f4d;
+  }
+  [data-theme='dark'] .block-heading > .task-line > .task-label {
+    color: #c9e3f8;
+  }
+  [data-theme='dark'] .task-details {
+    border-left-color: var(--line);
+  }
+  [data-theme='dark'] .task-line.drop-inside {
+    background: var(--selected);
+  }
+  [data-theme='dark'] .hours-input input:not([type='checkbox']) {
+    border-bottom-color: var(--field-line);
+  }
+  [data-theme='dark'] .hours-input:hover input:not([type='checkbox']),
+  [data-theme='dark'] .hours-input input:focus-visible {
+    background: var(--field);
+    border-color: var(--green);
+  }
+  [data-theme='dark'] .hours-input.entered input:not([type='checkbox']) {
+    background: var(--selected);
+    border-color: transparent;
+  }
+  [data-theme='dark'] .hours-input input:not([type='checkbox'])[aria-invalid='true'] {
+    border-color: var(--rust);
+    color: var(--rust);
+  }
+  [data-theme='dark'] .focus-log {
+    background: var(--selected);
+    color: #c2ecde;
+  }
+  [data-theme='dark'] button.focus-log:hover:not(:disabled) {
+    background: #2c554b;
+  }
+  [data-theme='dark'] .hours-total {
+    color: var(--green);
+  }
+  [data-theme='dark'] .quadrant.both {
+    --bg: #352826;
+    --stripe: #4d332c;
+    --key: #ffbf9e;
+  }
+  [data-theme='dark'] .quadrant.important {
+    --bg: #19332c;
+    --stripe: #25473c;
+    --key: #a1e6c4;
+  }
+  [data-theme='dark'] .quadrant.urgent {
+    --bg: #332d20;
+    --stripe: #483b23;
+    --key: #f6d590;
+  }
+  [data-theme='dark'] .quadrant.neither {
+    --bg: #292b2d;
+    --stripe: #3a3c3e;
+    --key: #dedfe1;
+  }
+
+  /* The editor and snapshot controls follow the app. The Gantt paper has
+     its own independent palette in chartPaper.css. */
+  [data-theme='dark'] :is(.chart-card, .snapshot) {
+    color-scheme: dark;
+    background: var(--paper);
+  }
+  [data-theme='dark'] .toolbar {
+    background: var(--field);
+  }
+  [data-theme='dark'] .plans:not(.reading) .timeline-nav {
+    color-scheme: dark;
+    background: var(--paper);
+    color: var(--ink);
+    padding-block: 5px;
+  }
+  [data-theme='dark'] .pan-controls :is(.extend-plan, .show-years) {
+    border-color: var(--line);
+  }
+  [data-theme='dark'] .table-scroll {
+    scrollbar-color: var(--field-line) var(--canvas);
+  }
+  [data-theme='dark'] .parse-notes {
+    background: #403520;
+    color: #ffdc9c;
+  }
+  [data-theme='dark'] .table-scroll + .chart-caption {
+    color: var(--ink);
+  }
+
+  /* CodeMirror has its own gutters, selections and search panel. */
+  [data-theme='dark'] .latex-input .cm-editor {
+    --tex-tag: #87e1bd;
+    --tex-keyword: #9dceff;
+    --tex-string: #f0ace3;
+    --tex-comment: #e3c28c;
+    background: var(--field);
+    color: var(--ink);
+  }
+  [data-theme='dark'] .latex-input .cm-editor .cm-gutters {
+    background: var(--canvas);
+    color: var(--faint);
+  }
+  [data-theme='dark'] .cm-editor :is(.cm-activeLine, .cm-activeLineGutter) {
+    background: #76d6bb14;
+  }
+  [data-theme='dark'] .cm-editor :is(.cm-cursor, .cm-dropCursor) {
+    border-left-color: var(--ink);
+  }
+  [data-theme='dark'] .latex-input .cm-editor .cm-selectionBackground,
+  [data-theme='dark']
+    .latex-input
+    .cm-editor.cm-focused
+    > .cm-scroller
+    > .cm-selectionLayer
+    .cm-selectionBackground {
+    background: #27534e;
+  }
+  [data-theme='dark'] .latex-input .cm-editor :is(.cm-selectionMatch, .cm-searchMatch, .cm-matchingBracket) {
+    background: #f6d16e36;
+  }
+  [data-theme='dark'] .latex-input .cm-editor .cm-searchMatch-selected {
+    outline: 1px solid #f6d16e;
+  }
+  [data-theme='dark'] .latex-input .cm-editor :is(.cm-panels, .cm-tooltip, .cm-foldPlaceholder, .cm-button) {
+    background: var(--hover);
+    color: var(--ink);
+    border-color: var(--line);
+  }
+  [data-theme='dark'] .latex-input .cm-editor .cm-textfield {
+    background: var(--field);
+    color: var(--ink);
+    border-color: var(--field-line);
+  }
+}

@@ -1,0 +1,171 @@
+name: Mac disk image
+
+on:
+  workflow_dispatch:
+    inputs:
+      candidate:
+        description: 'Keep one public test DMG for 1 day and test that file on both Macs. Check free artifact storage first.'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  candidate:
+    if: github.event.repository.visibility == 'public' && inputs.candidate
+    name: Build one universal candidate
+    runs-on: macos-15
+    timeout-minutes: 18
+    outputs:
+      sha256: ${{ steps.digest.outputs.sha256 }}
+      artifact: ${{ steps.digest.outputs.artifact }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm ci --no-audit --no-fund
+      - run: npm run installer
+      - name: Record the DMG checksum independently of the artifact
+        id: digest
+        working-directory: release
+        run: |
+          set -euo pipefail
+          shasum -a 256 -b Multi-Resolution-Planning.dmg | tee Multi-Resolution-Planning.dmg.sha256
+          echo "sha256=$(cut -d ' ' -f 1 Multi-Resolution-Planning.dmg.sha256)" >> "$GITHUB_OUTPUT"
+          echo "artifact=mac-candidate-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+          printf 'Candidate for `%s`: `%s` (check both test jobs)\n' "$GITHUB_SHA" "$(<Multi-Resolution-Planning.dmg.sha256)" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.digest.outputs.artifact }}
+          path: |
+            release/Multi-Resolution-Planning.dmg
+            release/Multi-Resolution-Planning.dmg.sha256
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+
+  verify:
+    needs: candidate
+    # With no upload requested the build job is skipped. Test independent builds instead.
+    if: ${{ !cancelled() && github.event.repository.visibility == 'public' && (!inputs.candidate || needs.candidate.result == 'success') }}
+    name: Test installed app (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15, arch: arm64 }
+          - { os: macos-15-intel, arch: x86_64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Check the native environment and install locked dependencies
+        run: |
+          sw_vers
+          test "$(uname -m)" = '${{ matrix.arch }}'
+          npm ci --no-audit --no-fund
+      - name: Build a disposable universal DMG
+        if: ${{ !inputs.candidate }}
+        run: npm run installer
+      - name: Regenerate the expected license notices without repackaging
+        if: inputs.candidate
+        run: npm run build
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: inputs.candidate
+        with:
+          name: ${{ needs.candidate.outputs.artifact }}
+          path: release
+      - name: Verify the exact candidate and checksum from the build job
+        if: inputs.candidate
+        env:
+          EXPECTED: ${{ needs.candidate.outputs.sha256 }}
+        working-directory: release
+        run: |
+          set -euo pipefail
+          printf '%s *Multi-Resolution-Planning.dmg\n' "$EXPECTED" | cmp - Multi-Resolution-Planning.dmg.sha256
+          shasum -a 256 -c Multi-Resolution-Planning.dmg.sha256
+      - name: Mount read-only, copy and eject
+        run: |
+          set -euo pipefail
+          image="$PWD/release/Multi-Resolution-Planning.dmg"
+          shasum -a 256 "$image"
+          hdiutil verify "$image"
+          mount="$RUNNER_TEMP/planner-mount"
+          target="$RUNNER_TEMP/Applications"
+          mkdir -p "$mount" "$target"
+          hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$mount" "$image"
+          trap 'hdiutil detach "$mount"' EXIT
+          test "$(ls -1 "$mount" | wc -l)" -eq 2
+          test "$(readlink "$mount/Applications")" = /Applications
+          ditto "$mount/Multi-Resolution Planning.app" "$target/Multi-Resolution Planning.app"
+      - name: Check architecture, signature integrity, metadata and notices after copying
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/Applications/Multi-Resolution Planning.app"
+          plist="$app/Contents/Info.plist"
+          test "$(plutil -extract CFBundleIdentifier raw -o - "$plist")" = org.multiresolutionplanning.planner
+          test "$(plutil -extract LSMinimumSystemVersion raw -o - "$plist")" = 13.0
+          codesign --verify --deep --strict --verbose=2 "$app"
+          codesign -dv --verbose=2 "$app"
+          python3 -I - "$app" <<'PY'
+          import pathlib, subprocess, sys
+          files = [f for f in pathlib.Path(sys.argv[1]).rglob('*') if not f.is_symlink() and f.is_file()]
+          binaries = []
+          for f in files:
+              with f.open('rb') as handle:
+                  if handle.read(4).hex() in ('feedfacf','cffaedfe','cafebabe','bebafeca','cafebabf','bfbafeca'):
+                      binaries.append(f)
+                      subprocess.run(['lipo', f, '-verify_arch', 'x86_64', 'arm64'], check=True)
+          assert len(binaries) >= 14, binaries
+          print('Verified both architectures in', len(binaries), 'Mac binaries')
+          PY
+          resources="$app/Contents/Resources"
+          cmp LICENSE "$resources/LICENSE"
+          cmp dist/THIRD_PARTY_NOTICES.txt "$resources/THIRD_PARTY_NOTICES.txt"
+          for file in app.asar LICENSE.electron.txt LICENSES.chromium.html; do test -s "$resources/$file"; done
+      - name: Report Gatekeeper separately from signature integrity
+        run: |
+          app="$RUNNER_TEMP/Applications/Multi-Resolution Planning.app"
+          if spctl --assess --type execute -vv "$app"; then
+            echo 'Gatekeeper accepted the app on this runner.' >> "$GITHUB_STEP_SUMMARY"
+          else
+            status=$?
+            if [ "$status" -ne 3 ]; then exit "$status"; fi
+            echo '::warning::Gatekeeper rejected this unnotarized build. A browser download may be blocked.'
+            echo '**Gatekeeper rejected the app.** These tests do not establish first-open approval.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Exercise the copied app in disposable profiles
+        run: node tests/desktop.mjs "$RUNNER_TEMP/Applications/Multi-Resolution Planning.app/Contents/MacOS/Multi-Resolution Planning"
+      - name: Check a clean launch through Launch Services
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/Applications/Multi-Resolution Planning.app"
+          profile=$(mktemp -d "$RUNNER_TEMP/launch-test.XXXXXXXX")
+          open -n "$app" --args "--user-data-dir=$profile"
+          for i in {1..30}; do
+            if [ -s "$profile/workspace.json" ]; then break; fi
+            sleep 1
+          done
+          node --experimental-strip-types --input-type=module - "$profile/workspace.json" <<'JS'
+          import assert from 'node:assert/strict'
+          import { readFileSync } from 'node:fs'
+          import { blank } from './src/workspace.ts'
+          const data = JSON.parse(readFileSync(process.argv[2], 'utf8'))
+          assert.equal(data.version, blank().version)
+          assert.equal(data.welcome, true)
+          assert.deepEqual(data.tasks, [])
+          JS
+      - name: Run model and storage checks
+        if: ${{ !cancelled() }}
+        run: npm test

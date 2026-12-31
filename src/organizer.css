@@ -1,0 +1,193 @@
+dialog:has(.guide-welcome) h2 {
+  text-wrap: balance;
+}
+.meal-preview .task-line > button.icon {
+  width: 24px;
+  height: 24px;
+}
+.meal-preview + .empty-day {
+  min-height: 0;
+  padding-block: 0 8px;
+}
+.group-picker {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.group-picker .spread {
+  min-height: 24px;
+}
+.group-picker .link,
+button.group-create {
+  gap: 4px;
+  padding: 2px 0;
+  min-height: 24px;
+}
+button.group-create {
+  align-self: flex-start;
+}
+.group-selection {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  position: relative;
+}
+.group-selection span {
+  position: absolute;
+  left: 12px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  pointer-events: none;
+}
+.group-selection span + select {
+  padding-left: 32px;
+}
+.group-colors {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(82px, 1fr));
+  min-width: 0;
+  gap: 6px;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+.group-colors legend {
+  padding: 0;
+  margin-bottom: 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.group-colors button {
+  padding: 6px 4px;
+  font-size: 12px;
+  gap: 5px;
+}
+.group-colors button[aria-pressed='true'] {
+  border-color: var(--ink);
+  box-shadow: inset 0 0 0 0.5px var(--ink);
+}
+.group-colors span {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  color: white;
+}
+.group-colors svg.lucide {
+  width: 13px;
+  height: 13px;
+  stroke-width: 3;
+}
+@media (max-height: 810px) {
+  dialog:has(form > .group-picker) {
+    max-height: 96dvh;
+  }
+  .modal-inner:has(form > .group-picker) {
+    padding-block: 15px;
+    gap: 12px;
+  }
+  form:has(> .group-picker) {
+    gap: 10px;
+  }
+  form:has(> .group-picker) footer {
+    padding-top: 10px;
+  }
+  form:has(> .group-picker) :is(label, .group-picker) {
+    gap: 4px;
+  }
+}
+@media (max-height: 675px) {
+  form:has(> .group-picker) :is(input, select) {
+    height: 34px;
+    padding-block: 5px;
+  }
+  form:has(> .group-picker) footer {
+    position: sticky;
+    bottom: 0;
+    background: var(--paper);
+  }
+}
+.group-members {
+  min-width: 0;
+  max-height: min(36vh, 360px);
+  margin: 0;
+  padding: 5px 10px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: auto;
+}
+.group-members legend {
+  font-weight: 600;
+  font-size: 13px;
+  padding: 0 5px;
+}
+.group-members label {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 5px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.group-members label:hover {
+  background: var(--hover);
+}
+.group-members label input {
+  flex: none;
+  min-width: 16px;
+  min-height: 16px;
+}
+.sheet-title {
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+.month-nav {
+  min-width: 0;
+}
+.month-picker {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  flex-direction: row;
+  flex-wrap: wrap;
+}
+.month-picker input[type='month'] {
+  width: 165px;
+  max-width: 100%;
+  padding: 6px;
+  font-weight: 600;
+  background: transparent;
+  border-color: var(--line);
+}
+.print-month {
+  display: none;
+}
+.other-sheets {
+  display: grid;
+  gap: 10px;
+  margin-block: 14px;
+}
+.other-sheets article {
+  padding: 12px;
+  overflow: hidden;
+}
+.other-sheets .link[aria-expanded] {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.other-sheets [aria-expanded='true'] svg {
+  transform: rotate(90deg);
+}
+.reading .other-sheets {
+  display: none;
+}
+@media print {
+  .print-month {
+    display: block;
+  }
+}

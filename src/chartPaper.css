@@ -1,0 +1,77 @@
+/* Only the figure, its caption and the reader's paper use the chart theme.
+   Keep the editor, table, and ordinary navigation in the application theme. */
+@media screen {
+  .plans .timeline-scroll,
+  .plans.reading :is(.chart-card, .snapshot):has(> .viz-root) {
+    color-scheme: only light;
+    color: var(--figure-ink);
+    background: var(--figure-paper);
+    --paper: var(--figure-paper);
+    --ink: var(--figure-ink);
+    --muted: #596e70;
+    --line: #dce5e2;
+    --green: #16695c;
+    --hover: #f0f5f3;
+    --selected: #e4f2ed;
+  }
+  .plans[data-chart-theme='dark'] :is(.viz-root, .viz-root + .chart-caption),
+  .plans[data-chart-theme='dark'].reading :is(.chart-card, .snapshot):has(> .viz-root) {
+    --figure-paper: #181818;
+    --figure-ink: #fff;
+    color: var(--figure-ink);
+  }
+  .plans[data-chart-theme='dark'] .timeline-scroll,
+  .plans[data-chart-theme='dark'].reading :is(.chart-card, .snapshot):has(> .viz-root) {
+    color-scheme: dark;
+    --muted: #c6c6c6;
+    --line: #595959;
+    --green: #87dfbf;
+    --hover: #343a38;
+    --selected: #23443d;
+    scrollbar-color: #929996 #292929;
+  }
+  .plans[data-chart-theme='dark']:not(.reading) .timeline-nav {
+    background: var(--paper);
+    color: var(--ink);
+    padding-block-end: 7px;
+  }
+  .plans[data-chart-theme='dark'] .viz-root {
+    --grid: #686868;
+    --rule: #b4b4b4;
+    --figure-hover: #282e2c;
+    --group-ink: #e0e0e0;
+    --progress-edge: #343434;
+    --handle: #133629;
+
+    /* Screen ink for the same named TeX colors. Fills are independent. */
+    --figure-ink-black: #e7e7e7;
+    --figure-ink-blue: #76b6ff;
+    --figure-ink-brown: #dfa879;
+    --figure-ink-cyan: #57dbe3;
+    --figure-ink-darkgray: #b3b3b3;
+    --figure-ink-gray: #c6c6c6;
+    --figure-ink-green: #83dc91;
+    --figure-ink-lightgray: #ddd;
+    --figure-ink-lime: #c5ee72;
+    --figure-ink-magenta: #ff8fd1;
+    --figure-ink-olive: #d1d17b;
+    --figure-ink-orange: #ffb36b;
+    --figure-ink-pink: #ffbfbf;
+    --figure-ink-purple: #ff93af;
+    --figure-ink-red: #ff7f7f;
+    --figure-ink-teal: #65d5ca;
+    --figure-ink-violet: #e2a7f5;
+    --figure-ink-white: #fff;
+    --figure-ink-yellow: #ffec79;
+  }
+  .plans[data-chart-theme='dark'] .group-row {
+    --group-surface: color-mix(in srgb, var(--group-accent) 16%, var(--figure-paper));
+  }
+  .plans[data-chart-theme='dark'] .guides > span {
+    /* Separate light ink from gray and blue bars at crossings. */
+    box-shadow: 0 0 0 1px #0009;
+  }
+  .plans[data-chart-theme='dark'] .chart-tip {
+    border: 1px solid var(--line);
+  }
+}
