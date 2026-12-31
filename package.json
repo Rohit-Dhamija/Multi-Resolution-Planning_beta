@@ -1,0 +1,52 @@
+{
+  "name": "multi-resolution-planning",
+  "productName": "Multi-Resolution Planning",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Offline multi-resolution planning and daily journal",
+  "main": "electron/main.cjs",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "check": "tsc --noEmit",
+    "test": "node --experimental-strip-types --test tests/*.test.ts tests/*.test.cjs",
+    "build": "node scripts/build.mjs",
+    "start": "npm run build && electron .",
+    "package": "npm run check && npm run build && node scripts/package.mjs",
+    "installer": "npm run package -- --installer",
+    "test:ui": "npm run build && node tests/ui.mjs && node tests/flows.mjs && node tests/revision.mjs && node tests/version3.mjs && node tests/version4.mjs",
+    "test:desktop": "node tests/desktop.mjs",
+    "test:accessibility": "node tests/accessibility.mjs",
+    "test:history": "node --experimental-strip-types tests/history.mjs",
+    "format": "prettier --write src electron tests scripts",
+    "verify": "npm run check && npm test && npm run test:ui && npm run test:accessibility && npm run test:history && npm run test:desktop"
+  },
+  "dependencies": {
+    "@codemirror/language": "^6.11.0",
+    "@codemirror/legacy-modes": "^6.5.0",
+    "@codemirror/view": "^6.38.0",
+    "@fontsource-variable/inter": "^6.0.1",
+    "@fontsource/cmu-serif": "6.0.0",
+    "@lezer/highlight": "1.2.5",
+    "codemirror": "^6.0.2",
+    "lucide-react": "^1.96.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@electron/packager": "20.3.1",
+    "@types/node": "^24.19.0",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "axe-core": "4.14.1",
+    "electron": "45.8.2",
+    "esbuild": "0.28.2",
+    "playwright-core": "1.66.1",
+    "prettier": "3.10.3",
+    "typescript": "5.9.3"
+  },
+  "license": "MIT"
+}

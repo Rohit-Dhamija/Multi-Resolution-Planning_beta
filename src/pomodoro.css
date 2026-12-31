@@ -1,0 +1,354 @@
+.day-canvas {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--gap);
+  align-items: start;
+}
+/* Let the date span the outline, matrix and timer, even when the timer moves above them. */
+.day-content {
+  display: contents;
+}
+.day-content > .day-heading {
+  grid-column: 1 / -1;
+  margin-bottom: 0;
+}
+.pomodoro {
+  --tone: #bf383d;
+  --on-tone: white;
+  --track: #fae8e7;
+  display: grid;
+  grid-template-areas:
+    'brand'
+    'dial'
+    'controls'
+    'foot'
+    'options';
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  row-gap: clamp(14px, 2vh, 24px);
+  min-width: 0;
+  padding: clamp(16px, 1.3vw, 24px);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  background: linear-gradient(155deg, color-mix(in srgb, var(--track) 55%, var(--paper)), var(--paper) 74%);
+}
+.pomodoro.timer-break {
+  --tone: #167973;
+  --track: #e6f3f1;
+}
+@media screen {
+  [data-theme='dark'] .pomodoro {
+    --tone: #ff8581;
+    --on-tone: var(--canvas);
+    --track: #463032;
+  }
+  [data-theme='dark'] .pomodoro.timer-break {
+    --tone: #5dd3bf;
+    --track: #214441;
+  }
+}
+.timer-brand,
+.timer-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.timer-brand {
+  grid-area: brand;
+  justify-self: center;
+  font-size: 16px;
+  letter-spacing: -0.025em;
+}
+.timer-brand svg.lucide {
+  color: var(--tone);
+  width: 21px;
+  height: 21px;
+}
+.timer-face {
+  grid-area: dial;
+  justify-self: center;
+  position: relative;
+  container-type: inline-size;
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--paper);
+  box-shadow: 0 5px 14px color-mix(in srgb, var(--tone) 9%, transparent);
+  text-align: center;
+  white-space: nowrap;
+}
+.timer-dial {
+  display: block;
+  width: 100%;
+  color: var(--tone);
+}
+.timer-track {
+  stroke: var(--track);
+}
+.timer-scale {
+  stroke: var(--muted);
+  stroke-linecap: round;
+  opacity: 0.62;
+}
+.timer-hand {
+  stroke: var(--paper);
+}
+.timer-face :is(span, strong, small) {
+  position: absolute;
+  inset-inline: 0;
+  transform: translateY(-50%);
+  line-height: 1;
+}
+.timer-face span {
+  top: 29%;
+  font-size: clamp(11px, 7cqi, 21px);
+  font-weight: 600;
+}
+.timer-face strong {
+  top: 50%;
+  font-size: 24cqi;
+  font-weight: 665;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.058em;
+}
+.timer-face small {
+  top: 71%;
+  font-size: clamp(11px, 5.8cqi, 17px);
+}
+.timer-controls {
+  grid-area: controls;
+  justify-content: center;
+}
+.timer-controls button.icon {
+  width: 40px;
+  height: 40px;
+  color: var(--ink);
+  border-radius: 50%;
+  background: var(--paper);
+  border-color: var(--line);
+}
+.timer-controls button.timer-toggle {
+  width: 114px;
+  height: 46px;
+  font-size: 14px;
+  font-weight: 630;
+  color: var(--on-tone);
+  background: var(--tone);
+  border-color: transparent;
+  border-radius: 24px;
+}
+.timer-controls button.timer-toggle:hover:not(:disabled) {
+  color: var(--on-tone);
+  background: color-mix(in srgb, var(--tone) 88%, var(--ink));
+}
+.pomodoro button:focus-visible {
+  outline-color: var(--tone);
+}
+.timer-options {
+  grid-area: options;
+  justify-self: center;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  gap: 5px;
+  max-width: 100%;
+}
+.timer-auto {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 28px;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.pomodoro .pin-timer {
+  width: 140px;
+  max-width: 100%;
+  padding: 8px;
+  min-height: 38px;
+  gap: 6px;
+  font-weight: 630;
+}
+.pomodoro .pin-timer svg {
+  width: 16px;
+  height: 16px;
+}
+.timer-foot {
+  grid-area: foot;
+  text-align: center;
+  line-height: 1.45;
+  text-wrap: balance;
+}
+.timer-message:not(:empty) {
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 5px;
+}
+@media screen and (min-width: 1151px) {
+  main .content:has(.day-heading) {
+    max-width: 1920px;
+  }
+  .day-canvas {
+    grid-template-columns: minmax(0, 1fr) clamp(260px, 20vw, 380px);
+  }
+  .pomodoro {
+    position: sticky;
+    top: var(--gap);
+  }
+}
+@media screen and (max-width: 1150px) {
+  .day-content .daily-grid {
+    order: 1;
+  }
+  .pomodoro {
+    grid-template-areas:
+      'dial brand controls options'
+      'dial foot controls options';
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    padding: 10px 20px;
+    row-gap: 4px;
+  }
+  .timer-face {
+    width: clamp(146px, 15vw, 186px);
+    margin-right: clamp(16px, 2vw, 28px);
+  }
+  .timer-brand {
+    justify-self: start;
+    align-self: end;
+  }
+  .timer-foot {
+    text-align: left;
+    align-self: start;
+  }
+  .timer-options {
+    margin-left: 18px;
+  }
+}
+@media screen and (max-width: 720px) {
+  .pomodoro {
+    grid-template-areas:
+      'dial brand'
+      'dial controls'
+      'dial options'
+      'foot foot';
+    grid-template-columns: auto minmax(0, 1fr);
+    justify-items: center;
+    padding: 12px;
+    row-gap: 8px;
+  }
+  .timer-brand {
+    justify-self: center;
+    font-size: 14px;
+  }
+  .timer-face {
+    width: clamp(112px, 36vw, 162px);
+    margin-right: 6px;
+  }
+  .timer-foot {
+    text-align: center;
+  }
+  .timer-options {
+    margin-left: 0;
+  }
+}
+@media screen and (max-width: 465px) {
+  .timer-controls {
+    gap: 4px;
+  }
+  .timer-controls button.icon {
+    width: 34px;
+    height: 34px;
+  }
+  .timer-controls button.timer-toggle {
+    width: 42px;
+    height: 42px;
+  }
+  .timer-toggle span {
+    display: none;
+  }
+}
+@media screen {
+  body:has(.timer-docked) {
+    min-width: 0;
+  }
+  .timer-docked .topbar,
+  .timer-docked .day-content,
+  .timer-docked .toast,
+  .timer-docked .review-alert {
+    display: none;
+  }
+  .timer-docked,
+  .timer-docked main,
+  .timer-docked .content,
+  .timer-docked .day-canvas {
+    display: block;
+    height: 100dvh;
+    width: 100%;
+    max-width: none;
+    padding: 0;
+    margin: 0;
+    scrollbar-gutter: auto;
+  }
+  .timer-docked .pomodoro {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: clamp(10px, 3vh, 32px);
+    height: 100%;
+    padding: 12px 8px;
+    border: 0;
+    border-radius: 0;
+    box-shadow: inset 4px 0 var(--tone);
+  }
+  .timer-docked .timer-brand,
+  .timer-docked .timer-foot {
+    align-self: center;
+    text-align: center;
+  }
+  .timer-docked .timer-face {
+    /* Shrink the dial, not the controls, when a completion message wraps. */
+    width: auto;
+    height: min(100vw - 16px, 310px);
+    min-height: 96px;
+    margin: 0;
+  }
+  .timer-docked .timer-options {
+    margin: 0;
+  }
+}
+@media screen and (max-height: 440px) {
+  .timer-docked .pomodoro {
+    gap: 6px;
+    padding-block: 6px;
+  }
+  .timer-docked .timer-brand,
+  .timer-docked .timer-foot small,
+  .timer-docked .timer-foot:has(.timer-message:empty) {
+    display: none;
+  }
+  .timer-docked .timer-message {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.3;
+  }
+  .timer-docked .timer-options {
+    gap: 2px;
+  }
+}
+@media print {
+  .day-canvas {
+    display: block;
+  }
+}
+@media (forced-colors: active) {
+  .timer-track,
+  .timer-scale {
+    stroke: GrayText;
+  }
+  .timer-hand {
+    stroke: Canvas;
+  }
+}

@@ -1,0 +1,271 @@
+dialog.wide:has(.focus-history) {
+  width: min(1000px, 94vw);
+  max-height: calc(100dvh - 28px);
+}
+.modal-inner:has(> .focus-history) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+}
+.modal-inner:has(> .focus-history) > header {
+  display: contents;
+}
+.focus-range {
+  grid-column: 2;
+  grid-row: 1;
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+.focus-range select {
+  min-width: 165px;
+  height: 34px;
+  padding: 4px 10px;
+  font-size: 13px;
+  font-weight: 580;
+}
+.focus-history {
+  --focus-series: #077e56;
+  grid-column: 1 / -1;
+  border-top: 1px solid var(--line);
+  padding-top: 17px;
+  min-width: 0;
+}
+@media screen {
+  [data-theme='dark'] .focus-history {
+    --focus-series: #14aa79;
+  }
+}
+.focus-figure {
+  margin: 0;
+}
+.focus-plot-heading,
+.focus-readout,
+.focus-figure figcaption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+.focus-plot-heading h3 {
+  font-size: 16px;
+}
+.focus-readout {
+  color: var(--muted);
+  font-size: 13px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--hover);
+  overflow-wrap: anywhere;
+}
+.focus-readout strong {
+  color: var(--ink);
+  font-size: 14px;
+}
+.focus-plot {
+  position: relative;
+  height: clamp(175px, 42dvh, 425px);
+  margin: 30px 22px 50px 54px;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.focus-y {
+  position: absolute;
+  width: 100%;
+  border-top: 1px solid var(--light-line);
+}
+.focus-y:first-child {
+  border-color: var(--line);
+}
+.focus-y span {
+  position: absolute;
+  right: calc(100% + 10px);
+  transform: translateY(-50%);
+}
+.focus-x {
+  position: absolute;
+  top: calc(100% + 14px);
+  transform: translateX(-50%);
+}
+.focus-series {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  stroke: var(--focus-series);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+/* Each full-height target spans a calendar day. Only the dot encodes hours. */
+.focus-plot button.focus-point,
+.focus-plot button.focus-point:hover:not(:disabled) {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  transform: translateX(-50%);
+  padding: 0;
+  border: none;
+  background: transparent;
+  outline: none;
+}
+.focus-point::after {
+  content: '';
+  position: absolute;
+  inset: -12px 0;
+}
+.focus-point span {
+  position: absolute;
+  left: 50%;
+  width: 8px;
+  height: 8px;
+  transform: translate(-50%, -50%);
+  background: var(--focus-series);
+  box-shadow: 0 0 0 2px var(--paper);
+  border-radius: 50%;
+  pointer-events: none;
+}
+.focus-point[data-active],
+.focus-point:focus-visible {
+  z-index: 1;
+}
+.focus-point[data-active]::before {
+  content: '';
+  position: absolute;
+  inset: 0 50%;
+  border-left: 1px solid var(--muted);
+}
+.focus-point[data-active] span,
+.focus-point:focus-visible span {
+  outline: 2px solid var(--focus-series);
+  outline-offset: 2px;
+}
+.focus-point:focus-visible span {
+  outline: 3px solid var(--ink);
+}
+.focus-figure figcaption p {
+  font-size: 12.5px;
+}
+.focus-data {
+  margin-top: 10px;
+}
+.focus-data summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 560;
+  color: var(--green);
+  width: fit-content;
+  padding-block: 4px;
+}
+.daily-grid .recent-days {
+  padding: 18px 19px 15px;
+}
+.recent-scroll {
+  max-height: min(700px, 70dvh);
+  overflow: auto;
+  margin-top: 10px;
+}
+:is(.recent-scroll, .focus-data) table {
+  width: 100%;
+  table-layout: fixed;
+  border-spacing: 0;
+  text-align: left;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+:is(.recent-scroll, .focus-data) :is(th, td) {
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--light-line);
+  overflow-wrap: anywhere;
+  font-weight: 450;
+}
+:is(.recent-scroll, .focus-data) thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--paper);
+  color: var(--muted);
+  font-weight: 550;
+  font-size: 12px;
+}
+:is(.recent-scroll, .focus-data) thead th:first-child {
+  width: 110px;
+}
+.focus-data thead th:nth-child(2) {
+  width: 76px;
+}
+.recent-scroll thead th:last-child {
+  width: 64px;
+}
+.recent-week th,
+.recent-day:hover,
+.recent-day:focus-within {
+  background: var(--hover);
+}
+.recent-week h3 {
+  font-size: 12.5px;
+}
+.recent-day td:nth-child(2) {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--muted);
+}
+.recent-day td:last-child {
+  text-align: right;
+  padding: 1px 4px;
+}
+.recent-day button.link {
+  scroll-margin-top: 38px;
+  font-size: 12px;
+}
+@media (max-width: 550px) {
+  .modal-inner:has(> .focus-history) {
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding: 16px;
+    gap: 12px;
+  }
+  .focus-range {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    justify-content: center;
+  }
+  .focus-range select {
+    width: auto;
+  }
+  .focus-plot-heading h3 {
+    font-size: 14px;
+  }
+  .focus-plot {
+    height: clamp(155px, 33dvh, 290px);
+    margin: 24px 18px 44px 40px;
+  }
+  .focus-figure figcaption p {
+    font-size: 12px;
+  }
+  :is(.recent-scroll, .focus-data) :is(th, td) {
+    padding-inline: 4px;
+  }
+  :is(.recent-scroll, .focus-data) thead th:first-child {
+    width: 98px;
+  }
+  .focus-data thead th:nth-child(2),
+  .recent-scroll thead th:last-child {
+    width: 56px;
+  }
+}
+@media (forced-colors: active) {
+  .focus-series {
+    stroke: CanvasText;
+  }
+  .focus-point span {
+    forced-color-adjust: none;
+    background: CanvasText;
+    box-shadow: 0 0 0 2px Canvas;
+  }
+  .focus-plot .focus-point span {
+    outline-color: CanvasText;
+  }
+}

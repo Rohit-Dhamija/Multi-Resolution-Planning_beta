@@ -1,0 +1,61 @@
+.note-color {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.note-color svg.lucide {
+  width: 16px;
+  height: 16px;
+}
+.note-color select {
+  font-size: 12px;
+  font-weight: 550;
+  padding: 3px 7px;
+  width: auto;
+  height: 32px;
+  color: inherit;
+}
+.note-color option {
+  color: var(--ink);
+  background: var(--paper);
+}
+.note-ink.blue {
+  --note-color: #235ca1;
+}
+.note-ink.green {
+  --note-color: #166653;
+}
+.note-ink.amber {
+  --note-color: #844d06;
+}
+.note-ink.red {
+  --note-color: #ae3039;
+}
+.note-ink.violet {
+  --note-color: #72419d;
+}
+@media screen {
+  [data-theme='dark'] .note-ink.blue {
+    --note-color: #90cbff;
+  }
+  [data-theme='dark'] .note-ink.green {
+    --note-color: #83dcbb;
+  }
+  [data-theme='dark'] .note-ink.amber {
+    --note-color: #ffd285;
+  }
+  [data-theme='dark'] .note-ink.red {
+    --note-color: #ff9f96;
+  }
+  [data-theme='dark'] .note-ink.violet {
+    --note-color: #d9b5ff;
+  }
+}
+:is(main, dialog) .note-ink:is(.blue, .green, .amber, .red, .violet) {
+  color: var(--note-color);
+}
+@media print {
+  .note-color {
+    display: none;
+  }
+}

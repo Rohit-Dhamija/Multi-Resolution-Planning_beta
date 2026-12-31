@@ -1,0 +1,1080 @@
+.plans {
+  --figure-font: 'CMU Serif', 'Latin Modern Roman', 'Computer Modern', 'Times New Roman', serif;
+  --figure-ink: #151515;
+  --figure-paper: #fff;
+  --figure-padding: 22px;
+}
+.chart-card,
+.snapshot {
+  padding: 0;
+  overflow: hidden;
+  color-scheme: only light;
+  background: #fff;
+}
+.chart-title,
+.snapshot > .spread {
+  padding: 15px var(--figure-padding);
+  gap: 10px;
+}
+.plan-select {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  max-width: 100%;
+  min-width: 0;
+  flex: 1 1 245px;
+}
+.plan-select select {
+  font-size: 18px;
+  font-weight: 640;
+  letter-spacing: -0.035em;
+  width: auto;
+  max-width: calc(100% - 41px);
+  padding: 6px 28px 6px 8px;
+  border: 1px solid transparent;
+  height: auto;
+  margin-left: -8px;
+  cursor: pointer;
+}
+.plan-select select:hover {
+  border-color: var(--line);
+}
+.plan-select option {
+  font-size: 14px;
+  font-weight: 460;
+}
+.chart-title button.chart-display,
+.reader-strip button.icon {
+  color: var(--on-green, #fff);
+  background: var(--green);
+  border-color: var(--green);
+  border-radius: 9px;
+  width: 38px;
+  height: 38px;
+}
+.chart-title button.chart-display:not(:disabled):hover,
+.reader-strip button.icon:not(:disabled):hover {
+  color: var(--on-green, #fff);
+  background: color-mix(in srgb, var(--green) 80%, var(--ink));
+  border-color: transparent;
+}
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  padding: 10px var(--figure-padding);
+  background: #f8faf9;
+  border-block: 1px solid var(--line);
+}
+.toolbar button:not(.icon) {
+  font-size: 12px;
+  padding: 7px 10px;
+  min-height: 34px;
+}
+.toolbar button svg,
+.pan-controls button svg,
+.snapshot .actions svg,
+.inline-history > .spread button svg {
+  width: 16px;
+  height: 16px;
+}
+.toolbar button.link {
+  color: var(--muted);
+}
+.today-setting {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+.today-setting small {
+  flex: 1 1 170px;
+}
+.chart-foot {
+  margin-top: 15px;
+}
+.chart-caption {
+  font: 400 16px/1.4 var(--figure-font);
+  color: var(--figure-ink);
+  text-align: center;
+  padding: 7px var(--figure-padding) 25px;
+}
+.chart-caption time {
+  font-weight: 700;
+}
+.chart-card > .error-line,
+.parse-notes {
+  margin: 14px var(--figure-padding);
+}
+.parse-notes {
+  background: #fff6df;
+  padding: 9px 12px;
+  border-radius: 9px;
+  font-size: 13px;
+  color: #6e501c;
+}
+.parse-notes summary {
+  cursor: pointer;
+}
+.parse-notes p {
+  color: inherit;
+  margin: 4px 0;
+}
+.plan-empty {
+  text-align: center;
+  padding: 20px;
+  border-top: 1px solid var(--line);
+}
+.plan-empty button {
+  margin-top: 6px;
+}
+
+/* White paper is the default and the print palette, regardless of the OS. */
+.viz-root,
+.viz-root + .chart-caption {
+  background: var(--figure-paper);
+}
+.viz-root {
+  --grid: #bcbcbc;
+  --rule: #303033;
+  --remaining: #a0a0a0;
+  --completed: #ccccff;
+  --figure-hover: #f4f8f7;
+  --group-ink: #38424b;
+  --row-height: clamp(25px, 1.9vw, 32px);
+  --task-width: clamp(165px, var(--preferred-label), min(36vw, 465px));
+  color-scheme: only light;
+  min-width: 0;
+}
+.timeline-nav,
+.pan-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.timeline-nav {
+  padding: 10px var(--figure-padding) 0;
+  gap: 8px 16px;
+}
+.pan-controls {
+  margin-left: auto;
+  justify-content: flex-end;
+  gap: 5px;
+}
+.pan-controls.year-controls {
+  margin-left: 0;
+  justify-content: flex-start;
+}
+.pan-range {
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  margin-right: 6px;
+}
+.pan-controls button {
+  min-height: 30px;
+  padding: 5px 8px;
+  gap: 4px;
+  border-radius: 7px;
+  font-size: 12px;
+  color: var(--green);
+}
+.pan-controls button:disabled {
+  color: var(--muted);
+}
+.pan-controls :is(.extend-plan, .show-years) {
+  padding-inline: 10px;
+  background: var(--hover);
+  border-color: #bed6ce;
+}
+.pan-controls :is(.extend-plan, .show-years):hover {
+  background: var(--selected);
+}
+.zoom-controls {
+  display: inline-flex;
+  margin-inline-start: 4px;
+}
+.zoom-controls button {
+  min-width: 31px;
+  border-radius: 0;
+  padding: 5px;
+}
+.zoom-controls button:first-child {
+  border-radius: 7px 0 0 7px;
+}
+.zoom-controls button:last-child {
+  border-radius: 0 7px 7px 0;
+}
+.zoom-controls button:nth-child(2) {
+  font-variant-numeric: tabular-nums;
+  min-width: 56px;
+  border-inline: 0;
+}
+.zoom-controls button:focus-visible {
+  z-index: 1;
+}
+
+/* A document has one vertical scroll. Each paper can pan independently. */
+.timeline-scroll,
+.table-scroll {
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-inline: contain;
+  scrollbar-width: auto;
+  scrollbar-color: #73958a #edf2f0;
+}
+.timeline-scroll:focus-visible,
+.table-scroll:focus-visible {
+  outline-offset: -3px;
+}
+.timeline-scroll {
+  scroll-padding-inline-start: var(--task-width);
+  color: var(--figure-ink);
+  font: 400 clamp(16px, 1.14vw, 18px)/1.16 var(--figure-font);
+}
+/* Zoom the axis, not the paper, label column, fonts or hit targets. Start
+   from the actual 100% width, including short charts fitted to the page. */
+.timeline {
+  --margins: calc(var(--task-width) + var(--end-pad));
+  --paper-width: calc(
+    var(--margins) + var(--zoom) * max(var(--pitch) * var(--columns), 100% - var(--margins))
+  );
+  width: var(--paper-width);
+  margin-left: max(0px, (100% - var(--paper-width)) * var(--alignment, 0.5));
+  padding: 17px var(--end-pad) 16px 0;
+  position: relative;
+  isolation: isolate;
+}
+.timeline :is(button.row-title, button.mark, .guide-label button) {
+  border: none;
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  min-height: 0;
+  padding: 0;
+  letter-spacing: normal;
+  white-space: normal;
+  transition: none;
+}
+.timeline :is(button.mark[aria-disabled='true'], .guide-label button:disabled) {
+  opacity: 1;
+  cursor: default;
+}
+.chart-row {
+  display: grid;
+  grid-template-columns: var(--task-width) minmax(0, 1fr);
+}
+.chart-label {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  position: sticky;
+  left: 0;
+  z-index: 3;
+  padding: 2px 9px 2px var(--figure-padding);
+  background: var(--figure-paper);
+  text-align: right;
+  min-width: 0;
+}
+.chart-label > span,
+.chart-label button.row-title {
+  display: block;
+  text-align: right;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.timeline :is(.row-title, .guide-label button):hover:not(:disabled) {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.timeline :is(sub, sup) {
+  font-size: 73%;
+  line-height: 0;
+}
+.chart-head .chart-label {
+  font:
+    500 12px/1.3 Inter,
+    system-ui,
+    sans-serif;
+  color: var(--muted);
+  align-items: flex-end;
+  padding-bottom: 5px;
+}
+.slots,
+.guide-labels {
+  display: grid;
+  grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+}
+.slots {
+  font-size: 0.85em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+.slots:first-child {
+  font-size: 0.92em;
+}
+.slots:nth-child(n + 3) {
+  font-size: 0.7em;
+}
+.slots > span {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  min-height: calc(var(--row-height) * 0.81);
+  border-top: 1px solid var(--rule);
+  border-left: 1px solid var(--rule);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.slots > span:last-child {
+  border-right: 1px solid var(--rule);
+}
+.slots .short-year {
+  font-size: 10px;
+}
+.viz-root[data-compact] .slots :is(.short-year, .partial-year) {
+  writing-mode: vertical-rl;
+  min-height: 31px;
+  font-size: 9px;
+  line-height: 1;
+}
+.viz-root[data-compact] .slots .single-quarter,
+.viz-root[data-compact][data-unit='day'] .slots:first-child {
+  font-size: 10px;
+}
+.chart-rows,
+.track {
+  position: relative;
+}
+/* Share the exact same left edge, slot pitch and right edge with the header,
+   drag targets and rules. The grid is one dotted pattern, not a DOM cell per day. */
+.chart-rows::before,
+.chart-rows::after,
+.guides {
+  position: absolute;
+  inset: 0 0 0 var(--task-width);
+  pointer-events: none;
+}
+.chart-rows::before {
+  content: '';
+  background: repeating-linear-gradient(
+    to right,
+    var(--grid) 0 1px,
+    transparent 1px calc(100% / var(--columns))
+  );
+  mask-image: repeating-linear-gradient(black 0 1px, transparent 1px 4px);
+}
+.chart-rows::after {
+  content: '';
+  border: 1px solid var(--rule);
+}
+.row-tracks {
+  display: flex;
+  flex-direction: column;
+}
+.track {
+  flex: 1;
+  min-height: var(--row-height);
+  border-bottom: 1px dotted var(--grid);
+}
+.chart-card .chart-rows .chart-row:not(.group-row):hover,
+.chart-card .chart-rows .chart-row:not(.group-row):hover .chart-label {
+  background-color: var(--figure-hover);
+}
+/* On grouped charts extend the calendar frame around the frozen column.
+   The separator sits on the calendar's first pixel even when panned. */
+.viz-root:where([data-grouped]) {
+  --task-width: clamp(165px, max(330px, 20em, var(--preferred-label)), min(36vw, 440px));
+}
+[data-grouped] .timeline-scroll {
+  margin-inline-start: var(--figure-padding);
+}
+[data-grouped] :is(.chart-head, .chart-rows) .chart-label {
+  border-left: 1px solid var(--rule);
+  box-shadow: 1px 0 var(--rule);
+  padding-inline-start: 9px;
+}
+[data-grouped] .chart-head .chart-label {
+  border-top: 1px solid var(--rule);
+  align-items: center;
+  justify-content: center;
+  padding-block: 2px;
+  font: 500 0.92em/1.1 var(--figure-font);
+  color: var(--figure-ink);
+}
+[data-grouped] .chart-rows {
+  border-block: 1px solid var(--rule);
+}
+[data-grouped] .chart-rows::after {
+  border-block: 0;
+}
+[data-grouped] .chart-rows .chart-label {
+  border-bottom: 1px dotted var(--grid);
+}
+/* Keep all controls inside the label. The time cells remain open for
+   the original dotted grid, TODAY and authored milestone rules. */
+.group-row {
+  background: var(--group-surface, var(--group-tint));
+  box-shadow: inset 0 -1px var(--grid);
+}
+.group-row .chart-label,
+.chart-table th[scope='rowgroup'] {
+  background: linear-gradient(var(--group-accent), var(--group-accent)) left / 4px 100% no-repeat
+    var(--group-surface, var(--group-tint));
+  color: var(--figure-ink);
+}
+[data-grouped] .group-row .chart-label {
+  border-bottom-style: solid;
+  justify-content: flex-start;
+  column-gap: 4px;
+  padding-right: 4px;
+}
+.group-toggle {
+  border-color: transparent;
+  background: none;
+  min-height: 27px;
+  padding: 2px;
+  gap: 4px;
+  font: 700 1em/1.16 var(--figure-font);
+  letter-spacing: normal;
+  border-radius: 4px;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.group-count,
+.group-actions button.icon {
+  color: var(--group-ink);
+}
+.group-count {
+  font-weight: 500;
+  font-size: 0.86em;
+  font-variant-numeric: tabular-nums;
+}
+.group-actions {
+  display: flex;
+  align-items: center;
+  flex: none;
+  margin-left: auto;
+}
+.group-actions button.icon {
+  width: 27px;
+  height: 27px;
+  border-radius: 4px;
+}
+.group-row button:hover:not(:disabled) {
+  background: var(--figure-paper);
+  border-color: var(--grid);
+}
+.group-row button:focus-visible {
+  outline: 2px solid var(--figure-ink);
+  outline-offset: -1px;
+}
+.group-row button svg.lucide {
+  width: 16px;
+  height: 16px;
+}
+.divider .chart-label > span {
+  visibility: hidden;
+  color: var(--muted);
+  font:
+    500 11px/1.3 Inter,
+    system-ui,
+    sans-serif;
+}
+.chart-card .divider .chart-label:is(:hover, :focus-within) > span {
+  visibility: visible;
+}
+/* A divider breaks the calendar grid without becoming an activity bar. */
+.divider .track {
+  background: var(--figure-paper);
+}
+.band {
+  position: absolute;
+  top: 50%;
+  height: 1px;
+  background: var(--grid);
+  background: color-mix(in srgb, var(--grid) 80%, var(--divider-ink, var(--rule)));
+  pointer-events: none;
+}
+.row-actions {
+  position: absolute;
+  left: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  background: var(--figure-paper);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  box-shadow: 0 2px 6px #162c2112;
+  opacity: 0;
+  pointer-events: none;
+}
+.chart-label:is(:hover, :focus-within) .row-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+.row-actions button.icon {
+  width: 25px;
+  height: 24px;
+  border-radius: 5px;
+}
+.row-actions button svg {
+  width: 15px;
+  height: 15px;
+}
+.no-row {
+  color: var(--muted);
+  min-height: 74px;
+}
+.guides {
+  z-index: 1;
+}
+.guides > span {
+  position: absolute;
+  inset-block: 0;
+  border-left: 1px dashed var(--figure-ink);
+}
+.guide-labels {
+  grid-auto-flow: row dense;
+  padding-top: 3px;
+  row-gap: 2px;
+}
+.guide-label {
+  container-type: inline-size;
+  min-width: 0;
+}
+/* Each caption's container spans the slots it can use. Align the text to
+   its boundary, allowing only the final one to use the paper's end margin. */
+.guide-label button {
+  display: block;
+  width: max-content;
+  max-width: calc(100% + var(--bleed) - 4px);
+  transform: translateX(clamp(2px, calc(var(--anchor) - 50%), calc(100cqi + var(--bleed) - 100% - 2px)));
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.timeline .guide-label button {
+  min-height: 24px;
+}
+.track .mark {
+  display: block;
+  position: absolute;
+  inset-block: 0;
+  height: 100%;
+  max-height: 34px;
+  margin-block: auto;
+  cursor: grab;
+  touch-action: pan-y pinch-zoom;
+  min-width: 0;
+}
+.track .mark[aria-disabled='true'] {
+  touch-action: auto;
+}
+.track .paint {
+  position: absolute;
+  inset: 15% 0;
+  background: var(--remaining);
+}
+/* Overlay the frame so it doesn't subtract two pixels from the progress
+   denominator, especially on a single month in a zoomed-out view. */
+.track .paint::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 1px solid var(--rule);
+}
+.track .progress {
+  height: 100%;
+  display: block;
+  background: var(--completed);
+  box-shadow: inset -1px 0 var(--progress-edge, var(--rule));
+}
+.mark:not([aria-disabled='true']):hover .paint,
+.mark:focus-visible .paint,
+.mark.moving .paint {
+  outline: 1px solid var(--green);
+  --rule: var(--green);
+}
+.track .moving {
+  cursor: grabbing;
+}
+.mark [data-handle] {
+  position: absolute;
+  inset-block: 0;
+  width: min(8px, 25%);
+  cursor: ew-resize;
+}
+.mark [data-handle='start'] {
+  left: 0;
+}
+.mark [data-handle='end'] {
+  right: 0;
+}
+.mark:hover [data-handle]::before {
+  content: '';
+  width: 2px;
+  position: absolute;
+  left: calc(50% - 1px);
+  height: 10px;
+  top: calc(50% - 5px);
+  background: var(--handle, var(--green));
+}
+.chart-tip {
+  pointer-events: none;
+  position: fixed;
+  z-index: 12;
+  width: min(236px, calc(100vw - 24px));
+  padding: 10px 12px;
+  color: #fff;
+  background: #152f34;
+  border-radius: 9px;
+  text-align: left;
+  font:
+    400 12px/1.45 Inter,
+    system-ui,
+    sans-serif;
+  display: grid;
+  gap: 2px;
+  overflow-wrap: anywhere;
+  box-shadow: 0 3px 10px #112c3730;
+}
+.chart-tip span {
+  color: #d4e4e1;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.chart-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  text-align: left;
+  line-height: 1.6;
+  font-variant-numeric: tabular-nums;
+}
+.chart-table th,
+.chart-table td {
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+  min-width: 85px;
+}
+.chart-table td:nth-child(2) {
+  min-width: 150px;
+  max-width: 440px;
+}
+.chart-table th {
+  background: var(--hover);
+  font-size: 12px;
+  font-weight: 600;
+}
+.chart-table th[scope='rowgroup'] {
+  font: 700 16px/1.25 var(--figure-font);
+  padding-block: 7px;
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+.chart-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+.chart-table tbody tr:hover {
+  background: var(--canvas);
+}
+.source-area {
+  padding: 16px var(--figure-padding);
+}
+.source-area p {
+  font-size: 12px;
+  margin-bottom: 14px;
+}
+.source-area h3 {
+  margin-top: 18px;
+}
+.latex-input {
+  font:
+    13px/1.55 'Cascadia Mono',
+    Consolas,
+    monospace;
+  overflow: hidden;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+}
+.latex-input .cm-editor {
+  height: clamp(210px, 29vh, 390px);
+  background: #fcfdfd;
+}
+.latex-input .cm-editor.cm-focused {
+  outline: 0;
+}
+.latex-input:focus-within {
+  border-color: var(--green);
+}
+.latex-input .cm-editor .cm-gutters {
+  background: #f2f5f4;
+  border-color: var(--line);
+  color: #617270;
+}
+.latex-input .cm-content {
+  padding-block: 9px;
+}
+.latex-input .cm-line {
+  padding-inline: 11px;
+}
+
+.inline-history {
+  margin-top: 18px;
+  scroll-margin-top: 18px;
+}
+.plans :is(.inline-history, .page-heading):focus {
+  outline: none;
+}
+.inline-history > .spread {
+  margin-bottom: 12px;
+}
+.inline-history > .spread h2 {
+  font-size: 15px;
+  font-weight: 590;
+  color: var(--muted);
+}
+.snapshot + .snapshot {
+  margin-top: 16px;
+}
+.snapshot > .spread {
+  padding-block: 12px 2px;
+}
+.snapshot h3 {
+  font-weight: 560;
+  color: var(--muted);
+}
+.snapshot .actions button,
+.inline-history > .spread .actions button {
+  padding: 6px 9px;
+  min-height: 30px;
+  font-size: 12px;
+}
+.snapshot .actions button {
+  color: var(--green);
+  border-color: transparent;
+}
+.snapshot p.preserve {
+  white-space: pre-wrap;
+  font-size: 13px;
+  margin: 3px var(--figure-padding) 4px;
+}
+
+@media screen {
+  .group-items.folded {
+    display: none;
+  }
+  .plans.chart-expanded,
+  .plans:fullscreen {
+    position: fixed;
+    inset: 0;
+    z-index: 25;
+    padding: 14px clamp(12px, 1.8vw, 40px) 32px;
+    background: var(--canvas);
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+  }
+  .chart-expanded .page-heading {
+    margin-bottom: 12px;
+    scroll-margin-top: 68px;
+  }
+  .chart-expanded .inline-history {
+    scroll-margin-top: 68px;
+  }
+  .reader-strip {
+    position: sticky;
+    top: -14px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    z-index: 20;
+    padding: 10px 0;
+    background: var(--canvas);
+    margin: -14px 0 8px;
+  }
+  .reader-strip > div {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    min-width: 0;
+    flex: 1;
+  }
+  .reader-strip strong {
+    font-size: 15px;
+    color: var(--green);
+    white-space: nowrap;
+  }
+  .reader-strip span {
+    color: var(--muted);
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    padding-inline-start: 12px;
+    border-inline-start: 1px solid var(--line);
+  }
+  .reading > .page-heading,
+  .reading .chart-title,
+  .reading .toolbar,
+  .reading .plan-empty,
+  .reading .chart-foot,
+  .reading .inline-history > .spread,
+  .reading .inline-history > .hint,
+  .reading .snapshot .actions {
+    display: none;
+  }
+  .reading .chart-card,
+  .reading .snapshot {
+    border-radius: 3px;
+    padding: clamp(14px, 2.2vw, 38px) clamp(4px, 1vw, 16px) 10px;
+    box-shadow: 0 3px 6px #142b3010;
+    margin-inline: auto;
+    max-width: 1540px;
+  }
+  .reading .snapshot > .spread {
+    padding-block: 0;
+    text-align: center;
+    justify-content: center;
+  }
+  .reading .snapshot h3,
+  .reading .paper-title {
+    font: 500 18px/1.3 var(--figure-font);
+    color: var(--figure-ink);
+    letter-spacing: 0;
+    display: block;
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
+  .reading .snapshot .preserve {
+    text-align: center;
+  }
+  .reading .viz-root {
+    --task-width: clamp(136px, 24vw, 380px);
+  }
+  .reading .viz-root[data-unit='month'] .slots:nth-child(2) .single-quarter {
+    font-size: 10px;
+  }
+  .reading .timeline-nav {
+    padding-top: 6px;
+  }
+  .reading .chart-caption {
+    padding-bottom: 12px;
+  }
+  .reading .snapshot + .snapshot,
+  .reading .inline-history {
+    margin-top: 12px;
+  }
+  .chart-expanded .page-heading h1 {
+    font-size: 22px;
+  }
+  .chart-expanded .page-heading .eyebrow {
+    display: none;
+  }
+  .chart-expanded .chart-title {
+    padding-block: 10px;
+  }
+  @media (max-width: 640px) {
+    .reader-strip > div span {
+      display: none;
+    }
+    .reader-strip strong {
+      font-size: 13px;
+    }
+    .reading .viz-root {
+      --task-width: clamp(106px, 33vw, 165px);
+    }
+  }
+}
+@media (max-width: 1100px) {
+  .plans {
+    --figure-padding: 15px;
+  }
+  .toolbar {
+    gap: 5px;
+  }
+  .toolbar button:not(.icon),
+  .chart-title .segment button {
+    padding-inline: 7px;
+  }
+}
+@media (max-width: 900px) {
+  .group-actions button.icon {
+    width: 24px;
+    height: 24px;
+  }
+}
+@media (max-width: 640px) {
+  .plans {
+    --figure-padding: 12px;
+  }
+  .viz-root {
+    --task-width: clamp(107px, 36vw, 165px);
+  }
+  .chart-title {
+    gap: 8px;
+  }
+  .chart-title .segment button {
+    font-size: 12px;
+  }
+  .chart-title .segment svg,
+  .pan-controls :is(.pan-prev, .pan-next) span {
+    display: none;
+  }
+  [data-grouped] .group-row .chart-label {
+    flex-direction: column;
+    align-items: flex-start;
+    padding-inline: 6px 2px;
+  }
+  .group-toggle {
+    max-width: 100%;
+    gap: 2px;
+    padding-inline: 0;
+  }
+  .timeline-scroll {
+    font-size: 15px;
+  }
+  .chart-label {
+    padding-inline: 5px;
+  }
+  .row-actions {
+    left: 1px;
+  }
+  .row-actions button.icon {
+    width: 24px;
+  }
+  .pan-range {
+    flex-basis: 100%;
+    text-align: right;
+  }
+}
+@media (forced-colors: active) {
+  .band {
+    border-top: 1px solid CanvasText;
+  }
+  .track .paint {
+    forced-color-adjust: none;
+    background: repeating-linear-gradient(45deg, CanvasText 0 1px, Canvas 1px 4px) !important;
+    --rule: CanvasText;
+  }
+  .track .progress {
+    background: Canvas !important;
+  }
+  .guides > span {
+    border-left-color: CanvasText !important;
+  }
+}
+@media print {
+  @page {
+    size: landscape;
+    margin: 10mm;
+  }
+  .plans {
+    --figure-padding: 0px;
+  }
+  .plans:not(.print-history) > .inline-history,
+  .plans.print-history > :is(.chart-card, .page-heading, .chart-foot),
+  .inline-history > .spread.no-print,
+  .timeline-nav,
+  .chart-tip,
+  .row-actions,
+  .plan-select .icon,
+  .source-area,
+  .chart-table td:has(button) {
+    display: none !important;
+  }
+  .chart-card,
+  .snapshot {
+    overflow: visible;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    padding: 0;
+  }
+  .inline-history,
+  .snapshot + .snapshot {
+    margin: 0;
+  }
+  .snapshot + .snapshot {
+    break-before: page;
+  }
+  .snapshot > .spread,
+  .chart-title {
+    padding: 6px 0;
+  }
+  .snapshot p.preserve {
+    margin: 0;
+    font-size: 11px;
+  }
+  .plans .page-heading {
+    margin-bottom: 6px;
+  }
+  .plan-select select {
+    appearance: none;
+  }
+  .viz-root {
+    --task-width: clamp(16%, var(--preferred-label), 35%);
+    --row-height: 22px;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+  .timeline-scroll,
+  .table-scroll {
+    max-height: none;
+    overflow: visible;
+  }
+  .timeline-scroll {
+    font-size: 13px;
+  }
+  .timeline {
+    width: auto;
+    margin-left: 0;
+    padding-block: 12px;
+  }
+  .group-row {
+    min-height: 24px;
+    break-after: avoid;
+  }
+  .group-toggle {
+    min-height: 0;
+    padding: 1px;
+  }
+  .group-toggle svg {
+    display: none;
+  }
+  .chart-row,
+  .chart-table tr {
+    break-inside: avoid;
+  }
+  .chart-label {
+    position: static;
+    padding: 2px 6px;
+  }
+  .viz-root:not([data-grouped]) .chart-head .chart-label,
+  .divider .chart-label > span {
+    visibility: hidden !important;
+  }
+  .slots,
+  .slots:first-child {
+    font-size: 11px;
+  }
+  .slots:nth-child(n + 3),
+  .slots .short-year {
+    font-size: clamp(5px, calc(42vw / var(--columns)), 9px);
+  }
+  .timeline .guide-label button {
+    min-height: 19px;
+  }
+  .chart-caption {
+    padding: 6px 0;
+    font-size: 14px;
+    break-before: avoid;
+  }
+}
