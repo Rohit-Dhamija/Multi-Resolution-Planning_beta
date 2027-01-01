@@ -8,6 +8,9 @@ import {
   Download,
   FileUp,
   Flag,
+  Eye,
+  EyeOff,
+  Minus,
   History,
   ListPlus,
   Pencil,
@@ -21,16 +24,18 @@ import {
   Settings2,
   TableProperties,
   Undo2,
+  X,
 } from 'lucide-react'
 import { iso, monthLabel, shortDate } from './calendar.ts'
-import { axisFor, extendMonths, extensionHint, prompts, titles, type Layer } from './horizons.ts'
+import { axisFor, extendMonths, extensionHint, prompts, slotLabel, titles, type Layer } from './horizons.ts'
 import {
-  addSeparator,
+  duplicateBar,
   labelContinuation,
   parseTex,
   removeBar,
   todaySetting,
   updateBar,
+  updateRule,
   type Bar,
   type Chart,
 } from './tex.ts'
@@ -49,7 +54,17 @@ import { GroupEditor, MonthPicker, OtherSheets } from './Organizer.tsx'
 import { message } from './portable.ts'
 import { Latex } from './Latex.tsx'
 import { ChartTable, Timeline, type Operations } from './Timeline.tsx'
-import { IntervalEditor, NewPlan, PlanSettings, SaveSnapshot, type Change } from './PlanDialogs.tsx'
+import { planExamples } from './planExamples.ts'
+import { chartView, revealInterval, revealLastYear } from './viewport.ts'
+import { useUndoShortcut } from './useUndoShortcut.ts'
+import {
+  DividerEditor,
+  IntervalEditor,
+  NewPlan,
+  PlanSettings,
+  SaveSnapshot,
+  type Change,
+} from './PlanDialogs.tsx'
 import { Confirm, ErrorLine, IconButton, Modal, usePlanner } from './ui.tsx'
 
 const createLabel = { vision: 'New vision', projects: 'New project', monthly: 'New task' }
@@ -61,6 +76,7 @@ const views = {
 type View = keyof typeof views
 type Popup =
   | { group: string }
+  | { kind: 'divider'; bar?: Bar }
   | { kind: 'bar'; inGroup: string; bar?: undefined; after?: undefined }
   | 'settings'
   | 'snapshot'
@@ -119,12 +135,23 @@ function jumpTo(section: HTMLElement | null) {
   section?.scrollIntoView({ block: 'start' })
 }
 
-function ChartNotes({ chart, date }: { chart: Chart; date?: string }) {
+function ChartNotes({ chart, date, range }: { chart: Chart; date?: string; range?: string }) {
   const caption = chart.caption.replace(/^(\w{3} \d{4}) -- (\w{3} \d{4})$/, '$1 – $2')
   return (
     <>
       {(date || caption) && (
-        <p className="chart-caption">{date ? <time dateTime={date}>{shortDate(date)}</time> : caption}</p>
+        <p className="chart-caption">
+          {date ? (
+            <time dateTime={date}>{shortDate(date)}</time>
+          ) : range ? (
+            <>
+              <span className="no-print">{range}</span>
+              <span className="full-caption">{caption}</span>
+            </>
+          ) : (
+            caption
+          )}
+        </p>
       )}
       {chart.warnings.length > 0 && (
         <details className="parse-notes">
@@ -231,7 +258,36 @@ function Versions({ plan, back, print }: { plan: Plan; back: () => void; print: 
   )
 }
 
-export function Plans({ layer, plan, saveFailed }: { layer: Layer; plan: Plan; saveFailed: boolean }) {
+type Examples = { month: string; dismiss: () => void }
+function ExampleGroups({ layer, month, table, dismiss }: Examples & { layer: Layer; table: boolean }) {
+  const figure = useMemo(() => planExamples(layer, month), [layer, month])
+  return (
+    <section className="card plan-examples no-print" aria-label="Example groups">
+      <div className="spread">
+        <div className="actions">
+          <h2>Example groups</h2>
+          <small>{figure.chart.caption.replace(' -- ', ' – ')} · Preview only, not saved</small>
+        </div>
+        <button type="button" onClick={dismiss} title="Dismiss both examples from all three tabs">
+          <X /> Dismiss examples
+        </button>
+      </div>
+      {table ? <ChartTable {...figure} /> : <Timeline {...figure} />}
+    </section>
+  )
+}
+
+export function Plans({
+  layer,
+  plan,
+  saveFailed,
+  examples,
+}: {
+  layer: Layer
+  plan: Plan
+  saveFailed: boolean
+  examples?: Examples
+}) {
   const { data, edit, download, clock, guide } = usePlanner()
   const darkPaper = data.chartTheme === 'dark'
   const chartSwitch = (
@@ -263,6 +319,9 @@ export function Plans({ layer, plan, saveFailed }: { layer: Layer; plan: Plan; s
   const [warning, warn] = useState('')
   const [fileError, fileMessage] = useState('')
   const [undo, setUndo] = useState<Plan[]>([])
+  const [showMilestones, setShowMilestones] = useState(true)
+  const canUndo = !saveFailed && !reading && !popup && mode !== 'source' && undo.length > 0
+  useUndoShortcut(canUndo, () => run(undoEdit))
   const picker = useRef<HTMLInputElement>(null)
   const today = iso(clock)
   const applied = useMemo(
@@ -311,6 +370,7 @@ export function Plans({ layer, plan, saveFailed }: { layer: Layer; plan: Plan; s
     const updated = parseTex(next)
     const previous = mode === 'source' ? parseTex(editorBase.current) : chart!
     const extended = updated.last > previous.last
+    let revealedEnd = false
     changePlan((p) => {
       if (p.viewport && extended && mode !== 'source') p.viewport.end = 0
       else if (previous.first !== updated.first || previous.last !== updated.last) delete p.viewport
@@ -329,10 +389,27 @@ export function Plans({ layer, plan, saveFailed }: { layer: Layer; plan: Plan; s
         if (index < 0) throw Error('The chart changed. Try opening the activity again.')
         groupActivity(p, index, group)
       }
+      if (p.viewport && modal && 'kind' in modal) {
+        const { viewport } = chartView(updated, axis, p.viewport)
+        if (modal.kind === 'bar') {
+          const row = modal.bar ?? modal.after
+          const index = row ? previous.rows.findIndex((r) => r.includes(row)) : updated.rows.length - 1
+          const interval = modal.bar
+            ? previous.rows[index].indexOf(modal.bar)
+            : updated.rows[index].length - 1
+          const bar = updated.rows[index][interval]
+          p.viewport = revealInterval(viewport, updated, bar.start, bar.end)
+        } else if (modal.kind === 'rule' && updated.rules.length >= previous.rules.length) {
+          const rule =
+            updated.rules[modal.rule ? previous.rules.indexOf(modal.rule) : updated.rules.length - 1]
+          p.viewport = revealInterval(viewport, updated, rule.slot)
+        }
+        revealedEnd = p.viewport.end < viewport.end
+      }
       p.source = next
       delete p.draft
     })
-    if (extended && mode !== 'source') scrollAfterExtend((count) => count + 1)
+    if ((extended || revealedEnd) && mode !== 'source') scrollAfterExtend((count) => count + 1)
   }
   function run(action: () => void) {
     try {
@@ -370,6 +447,7 @@ export function Plans({ layer, plan, saveFailed }: { layer: Layer; plan: Plan; s
       : {
           editBar: (bar) => dialog({ kind: 'bar', bar }),
           editRule: (rule) => dialog({ kind: 'rule', rule }),
+          editDivider: (bar) => dialog({ kind: 'divider', bar }),
           append: (after) => dialog({ kind: 'bar', after }),
           move: (row, dir) => run(() => commit(reorderRow(chart, plan.groups ?? [], row, dir))),
           toggleGroup: (id) =>
@@ -381,12 +459,34 @@ export function Plans({ layer, plan, saveFailed }: { layer: Layer; plan: Plan; s
           moveGroup: (id, dir) => changePlan((p) => reorderGroup(p.groups ?? [], id, dir)),
           addInGroup: (id) => dialog({ kind: 'bar', inGroup: id }),
           place: (b, start, end) => run(() => commit(updateBar(chart, b, { start, end }))),
+          placeRule: (rule, slot) => run(() => commit(updateRule(chart, rule, { slot }))),
           remove: (remove) => dialog({ remove }),
           today: () => dialog({ kind: 'today' }),
         }
   const monthChart = layer !== 'monthly' && ops ? chart : undefined
-  const hint = monthChart && extensionHint(monthChart, axis)
-  const onExtend = monthChart && !hint ? () => run(() => commit(extendMonths(monthChart))) : undefined
+  const visible = monthChart && chartView(monthChart, axis, plan.viewport)
+  const range =
+    visible &&
+    mode === 'timeline' &&
+    axis?.unit === 'month' &&
+    (visible.viewport.start || visible.viewport.end) &&
+    monthChart &&
+    monthChart.caption === `${slotLabel(axis, monthChart.first)} -- ${slotLabel(axis, monthChart.last)}`
+      ? `${slotLabel(axis, visible.bounds.first)} – ${slotLabel(axis, visible.bounds.last)}`
+      : undefined
+  const nextYear = visible && revealLastYear(visible.viewport)
+  const hint = monthChart && !nextYear ? extensionHint(monthChart, axis) : undefined
+  const onExtend =
+    monthChart && !hint
+      ? () =>
+          run(() => {
+            if (!nextYear) return commit(extendMonths(monthChart))
+            changePlan((p) => {
+              p.viewport = nextYear
+            })
+            scrollAfterExtend((n) => n + 1)
+          })
+      : undefined
   const modal = typeof popup === 'object' ? popup : null
   const month =
     layer === 'monthly' ? (plan.calendarMonth ?? (axis?.unit === 'day' ? axis.start : undefined)) : undefined
@@ -451,25 +551,26 @@ export function Plans({ layer, plan, saveFailed }: { layer: Layer; plan: Plan; s
           </button>
           {!expanded && (
             <div className="actions">
-              {layer === 'vision' && (
-                <button
-                  onClick={guide}
-                  disabled={plan.draft !== undefined}
-                  title={
-                    plan.draft !== undefined
-                      ? 'Apply or discard your draft first'
-                      : 'Plan across all four horizons'
-                  }
-                >
-                  <BookOpen />
-                  Guided setup
+              {layer === 'monthly' && (
+                <button className="primary" disabled={!ops} onClick={() => dialog({ group: '' })}>
+                  <ListPlus /> New group
                 </button>
               )}
               <button
                 className="primary"
-                disabled={!ops}
-                onClick={() => dialog({ kind: 'bar' })}
-                title={!ops ? 'Switch to Timeline or Table to add an activity' : undefined}
+                disabled={layer === 'vision' ? plan.draft !== undefined : !ops}
+                onClick={() => {
+                  if (layer === 'vision') guide()
+                  else if (layer === 'projects') dialog({ group: '' })
+                  else dialog({ kind: 'bar' })
+                }}
+                title={
+                  plan.draft !== undefined
+                    ? 'Apply or discard your draft first'
+                    : layer === 'vision'
+                      ? 'Start guided setup with a goal'
+                      : undefined
+                }
               >
                 <Plus />
                 {createLabel[layer]}
@@ -533,15 +634,18 @@ export function Plans({ layer, plan, saveFailed }: { layer: Layer; plan: Plan; s
             </>
           ) : (
             <>
-              {expanded && (
-                <button className="primary" onClick={() => dialog({ kind: 'bar' })}>
-                  <Plus />
-                  Add activity
+              {(layer !== 'monthly' || expanded) && (
+                <button className={expanded ? 'primary' : undefined} onClick={() => dialog({ kind: 'bar' })}>
+                  <Plus /> Add activity
                 </button>
               )}
-              <button onClick={() => dialog({ group: '' })} title="Organize activities on the same timeline">
-                <ListPlus />
-                New group
+              {expanded && layer === 'monthly' && (
+                <button onClick={() => dialog({ group: '' })}>
+                  <ListPlus /> New group
+                </button>
+              )}
+              <button onClick={() => dialog({ kind: 'divider' })}>
+                <Minus /> Add divider
               </button>
               <button
                 onClick={() => dialog({ kind: 'rule' })}
@@ -550,13 +654,18 @@ export function Plans({ layer, plan, saveFailed }: { layer: Layer; plan: Plan; s
                 <Flag />
                 Milestone
               </button>
+              {mode === 'timeline' && !!chart?.rules.length && (
+                <button aria-pressed={showMilestones} onClick={() => setShowMilestones(!showMilestones)}>
+                  {showMilestones ? <Eye /> : <EyeOff />} Show milestones
+                </button>
+              )}
               {mode === 'table' && onExtend && (
                 <button className="extend-plan" onClick={onExtend}>
                   <Plus />
                   Extend a year
                 </button>
               )}
-              <IconButton name="Undo chart edit" disabled={!undo.length} onClick={() => run(undoEdit)}>
+              <IconButton name="Undo chart edit" disabled={!canUndo} onClick={() => run(undoEdit)}>
                 <Undo2 />
               </IconButton>
             </>
@@ -627,6 +736,7 @@ export function Plans({ layer, plan, saveFailed }: { layer: Layer; plan: Plan; s
                 chart={chart}
                 axis={axis}
                 groups={mode === 'source' && plan.draft !== undefined ? undefined : plan.groups}
+                showMilestones={mode === 'source' || showMilestones}
                 viewport={mode === 'source' ? undefined : plan.viewport}
                 saveViewport={
                   mode === 'source'
@@ -641,7 +751,7 @@ export function Plans({ layer, plan, saveFailed }: { layer: Layer; plan: Plan; s
                 scrollToEnd={scrollToEnd}
               />
             )}
-            <ChartNotes chart={chart} />
+            <ChartNotes chart={chart} range={range} />
             {!chart.rows.length && mode !== 'source' && (
               <div className="plan-empty no-print">
                 <p>{prompts[layer]}</p>
@@ -655,6 +765,17 @@ export function Plans({ layer, plan, saveFailed }: { layer: Layer; plan: Plan; s
         )}
       </section>
       {hint && <p className="hint chart-foot no-print">{hint}</p>}
+      {examples && !expanded && mode !== 'source' && (
+        <ExampleGroups
+          layer={layer}
+          month={examples.month}
+          table={mode === 'table'}
+          dismiss={() => {
+            examples.dismiss()
+            jumpTo(heading.current)
+          }}
+        />
+      )}
       <OtherSheets plan={plan} month={month} />
       <section className="history inline-history" aria-label="Planning history" ref={history} tabIndex={-1}>
         <Versions plan={plan} back={() => jumpTo(heading.current)} print={() => print(true)} />
@@ -677,20 +798,9 @@ export function Plans({ layer, plan, saveFailed }: { layer: Layer; plan: Plan; s
           }}
         />
       )}
-      {popup === 'settings' && (
-        <PlanSettings
-          plan={plan}
-          editToday={ops?.today}
-          addDivider={
-            ops && chart
-              ? () => {
-                  close()
-                  run(() => commit(addSeparator(chart)))
-                }
-              : undefined
-          }
-          close={close}
-        />
+      {popup === 'settings' && <PlanSettings plan={plan} editToday={ops?.today} close={close} />}
+      {chart && modal && 'kind' in modal && modal.kind === 'divider' && (
+        <DividerEditor chart={chart} bar={modal.bar} close={close} commit={commit} />
       )}
       {popup === 'snapshot' && <SaveSnapshot plan={plan} close={close} />}
       {popup === 'importError' && (
@@ -725,7 +835,7 @@ export function Plans({ layer, plan, saveFailed }: { layer: Layer; plan: Plan; s
       {modal && 'file' in modal && (
         <NewPlan layer={layer} source={modal.file} fileName={modal.name} close={close} />
       )}
-      {chart && modal && 'kind' in modal && (
+      {chart && modal && 'kind' in modal && modal.kind !== 'divider' && (
         <IntervalEditor
           chart={chart}
           axis={axis}
@@ -735,6 +845,15 @@ export function Plans({ layer, plan, saveFailed }: { layer: Layer; plan: Plan; s
           groups={plan.groups}
           groupId={groupId}
           commit={commit}
+          duplicate={(bar) => {
+            const next = duplicateBar(chart, bar)
+            const added = parseTex(next).rows.length - 1
+            if (added !== chart.rows.length) throw Error('Could not add a separate activity row.')
+            changePlan((p) => {
+              p.source = next
+              if (groupId) groupActivity(p, added, groupId)
+            })
+          }}
           remove={(remove) => dialog({ remove })}
           close={close}
         />

@@ -1,39 +1,65 @@
 import { nextGroupColor, type GroupColor } from './groupColors.ts'
 import { parseTex, rowIdentity, swapRows, type Chart } from './tex.ts'
-import { uid, type Plan, type PlanGroup, type Workspace } from './workspace.ts'
+import { uid, type Plan, type PlanGroup } from './workspace.ts'
 
 export const rowGroup = (groups: PlanGroup[] | undefined, row: number) =>
   groups?.find((g) => g.rows.includes(row))
 
 // A string is a saved group ID (or '' for Ungrouped). A new group stays
 // local to the form until its activity is successfully committed.
-export type GroupChoice = string | { name: string; color: GroupColor; custom?: boolean }
+export type GroupChoice = string | { name: string; color: GroupColor; custom?: boolean; parent?: string }
+export type Suggestion = { name: string; parent?: string; color?: GroupColor }
 
 const key = (name: string) => name.trim().toLowerCase()
 export const namedGroup = (groups: PlanGroup[], name: string) => groups.find((g) => key(g.name) === key(name))
 
-export function visionNames(w: Workspace) {
-  const names = new Map<string, string>()
-  for (const p of w.plans) {
-    if (p.layer !== 'vision') continue
-    for (const row of parseTex(p.source).rows) {
+// Suggestions describe their source, not a persistent link between charts.
+export function activitySuggestions(plans: Plan[], layer: 'vision' | 'projects') {
+  const options = new Map<string, Suggestion>()
+  for (const p of plans) {
+    if (p.layer !== layer) continue
+    parseTex(p.source).rows.forEach((row, i) => {
+      const group = rowGroup(p.groups, i)
       for (const bar of row) {
         const name = bar.label.trim()
-        if (!bar.separator && name && !names.has(key(name))) names.set(key(name), name)
+        if (bar.separator || !name) continue
+        const id = JSON.stringify([key(name), key(group?.name ?? '')])
+        if (!options.has(id))
+          options.set(id, group ? { name, parent: group.name, color: group.color ?? 'blue' } : { name })
       }
-    }
+    })
   }
-  return [...names.values()]
+  return [...options.values()]
 }
 
-export function withPendingGoal(goals: string[], pending: string) {
-  const name = pending.trim()
-  return name ? [name, ...goals.filter((goal) => key(goal) !== key(name))] : goals
+export function withPendingActivity(
+  saved: Suggestion[],
+  label: string,
+  groups: PlanGroup[],
+  choice: GroupChoice,
+) {
+  const name = label.trim()
+  if (!name) return saved
+  const group = typeof choice === 'string' ? groups.find((g) => g.id === choice) : choice
+  const parent = group?.name.trim()
+  const pending: Suggestion = parent ? { name, parent, color: group?.color ?? 'blue' } : { name }
+  return [
+    pending,
+    ...saved.filter((g) => key(g.name) !== key(name) || key(g.parent ?? '') !== key(parent ?? '')),
+  ]
 }
 
-export function defaultProjectGroup(groups: PlanGroup[], goals: string[], pending = ''): GroupChoice {
-  const name = pending.trim() || (goals.length === 1 ? goals[0] : '')
-  if (name) return namedGroup(groups, name)?.id ?? { name, color: nextGroupColor(groups) }
+export function suggestedGroup(groups: PlanGroup[], suggestion: Suggestion): GroupChoice {
+  return (
+    namedGroup(groups, suggestion.name)?.id ?? {
+      ...suggestion,
+      color: suggestion.color ?? nextGroupColor(groups),
+    }
+  )
+}
+
+export function defaultProjectGroup(groups: PlanGroup[], goals: Suggestion[], pending = false): GroupChoice {
+  if (goals.length && (pending || goals.length === 1)) return suggestedGroup(groups, goals[0])
   return !goals.length && groups.length === 1 ? groups[0].id : ''
 }
 

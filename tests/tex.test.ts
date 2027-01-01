@@ -5,6 +5,7 @@ import {
   addBar,
   addRule,
   addSeparator,
+  duplicateBar,
   escapeTex,
   moveRow,
   parseTex,
@@ -14,6 +15,7 @@ import {
   swapRows,
   updateBar,
   updateRule,
+  updateSeparator,
 } from '../src/tex.ts'
 
 const tex = String.raw
@@ -47,6 +49,7 @@ test('structural edits cannot silently retarget linked bars', () => {
   const c = parseTex(doc(tex`\ganttbar{Prep}{2}{3} \\ \ganttlinkedbar{Run}{5}{6}`))
   const first = c.rows[0][0]
   assert.throws(() => addBar(c, '', 4, 4, first), /link/)
+  assert.throws(() => duplicateBar(c, first), /link/)
   assert.throws(() => removeBar(c, first), /link/)
   assert.throws(() => addSeparator(c), /link/)
   assert.match(updateBar(c, first, { end: 4 }), /Prep\}\{2\}\{4/)
@@ -61,6 +64,23 @@ test('adding, dragging and resizing a second interval all reject collisions on t
   assert.match(updateBar(c, first, { end: 5 }), /One\}\{2\}\{5/)
   const imported = parseTex(doc(tex`\ganttbar{One}{2}{4} \ganttbar{}{3}{7}`))
   assert.match(updateBar(imported, imported.rows[0][0], { label: 'Revised' }), /Revised/)
+})
+
+test('duplicate appends only the saved interval, not TeX identifiers or adjacent intervals', () => {
+  const body = tex`\ganttbar[name=first,progress=60]{Plan \& test}{2}{3} \ganttbar[name=second,progress=0]{}{6}{7} % keep`
+  const chart = parseTex(doc(body + '\r\n\\ganttvrule{Review}{8}'))
+  const [first, second] = chart.rows[0]
+  for (const bar of [first, second]) {
+    const copy = parseTex(duplicateBar(chart, bar))
+    assert.deepEqual(copy.rows, [chart.rows[0], [{ ...bar, label: first.label, rawLabel: first.rawLabel }]])
+    assert.deepEqual(copy.rules, chart.rules)
+    assert.equal(copy.source.match(/name=/g)?.length, 2)
+    assert.equal(copy.source.match(/% keep/g)?.length, 1)
+    assert.doesNotMatch(copy.source, /(?<!\r)\n/)
+    assert.throws(() => duplicateBar(copy, bar), /does not belong/)
+  }
+  const divided = parseTex(addSeparator(chart))
+  assert.throws(() => duplicateBar(divided, divided.rows.at(-1)![0]), /divider/)
 })
 
 test('removing the only named interval can retain its raw label on a continuation', () => {
@@ -292,6 +312,47 @@ test('appends rows or intervals before rules, respecting empty rows, comments an
   }
   c = parseTex(doc(tex`\ganttbar{A}{2}{2}\\ \\`))
   assert.deepEqual(tasks(addBar(c, 'B', 4, 5)), [['A'], [], ['B']])
+})
+
+test('dividers use portable TeX inks and reject arbitrary options or edits to activities', () => {
+  const c = parseTex(doc(tex`\ganttbar{Task}{2}{8}`))
+  const source = addSeparator(c)
+  assert.match(
+    source,
+    /bar height=0\.05,bar top shift=0\.475,bar\/\.append style=\{fill=darkgray,draw=none\}/,
+  )
+  const added = parseTex(source)
+  const divider = added.rows[1][0]
+  assert.equal(divider.separator, true)
+  for (const ink of ['darkgray', 'black', 'blue', 'green', 'red', 'magenta', 'teal']) {
+    const edited = updateSeparator(added, divider, ink)
+    assert.equal(edited, addSeparator(c, ink))
+    const next = parseTex(edited)
+    assert.deepEqual(next.rows[1][0], { ...divider, fill: ink })
+    assert.equal(updateSeparator(next, next.rows[1][0], 'darkgray'), source)
+  }
+  for (const invalid of ['url(bad)', 'red,thin', '#abc', tex`\color{green}`]) {
+    assert.throws(() => addSeparator(c, invalid), /color/)
+    assert.throws(() => updateSeparator(added, divider, invalid), /color/)
+  }
+  assert.throws(() => updateSeparator(added, added.rows[0][0], 'teal'), /divider/)
+  assert.throws(() => updateSeparator(c, divider, 'teal'), /current chart/)
+})
+
+test('divider edits patch only the effective local fill, including on a linked import', () => {
+  const line = tex`\ganttbar[bar height=0.08,bar/.style={fill=blue,draw=none},
+    bar/.append style={fill = { gray!20 }, % keep fill=gray!20
+      other={fill=gray!20}},name={custom}]{}{2}{8}`.replaceAll('\n', '\r\n')
+  const source = doc(line + ' \\\\\r\n' + line + tex`\ganttlink{a}{b}`, '[bar/.style={fill=gray!20}]')
+  const chart = parseTex(source)
+  const second = chart.rows[1][0]
+  assert.equal(updateSeparator(chart, second, 'gray!20'), source)
+  const changed = updateSeparator(chart, second, 'teal')
+  const at = source.lastIndexOf(line)
+  assert.equal(changed, source.slice(0, at) + source.slice(at).replace(' gray!20 ', ' teal '))
+  const next = parseTex(changed)
+  assert.deepEqual(next.rows[0], chart.rows[0])
+  assert.deepEqual(next.rows[1][0], { ...second, fill: 'teal' })
 })
 
 test('removes a single interval or row, not adjacent bars, rules, blank rows or comments', () => {

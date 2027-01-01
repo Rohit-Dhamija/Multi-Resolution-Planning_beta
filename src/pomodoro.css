@@ -4,13 +4,10 @@
   gap: var(--gap);
   align-items: start;
 }
-/* Let the date span the outline, matrix and timer, even when the timer moves above them. */
 .day-content {
-  display: contents;
-}
-.day-content > .day-heading {
-  grid-column: 1 / -1;
-  margin-bottom: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--gap);
 }
 .pomodoro {
   --tone: #bf383d;
@@ -200,6 +197,9 @@
   }
 }
 @media screen and (max-width: 1150px) {
+  .day-content {
+    display: contents;
+  }
   .day-content .daily-grid {
     order: 1;
   }
@@ -339,7 +339,8 @@
   }
 }
 @media print {
-  .day-canvas {
+  .day-canvas,
+  .day-content {
     display: block;
   }
 }

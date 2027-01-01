@@ -1,3 +1,4 @@
+import { addDayTask, daySlot } from './dayActions.mjs'
 // The optional positional argument is the path to a locally built single-file app.
 import { chromium } from 'playwright-core'
 import { mkdirSync, readFileSync } from 'node:fs'
@@ -75,12 +76,12 @@ try {
   await page.goto(file)
   await click('Not now')
   await click('Day plan')
-  await label('Add a task').waitFor()
+  await daySlot(page).waitFor()
   await page.evaluate(() => document.fonts.ready)
   await shot('first')
   await checkWidth()
   await click('Plan tomorrow')
-  await add('Add a task', 'Outline a trip')
+  await addDayTask(page, 'Outline a trip')
   await click('Edit Outline a trip')
   await field('Notes').fill('Check train times & cost')
   await click('Add a step', dialog)
@@ -90,10 +91,11 @@ try {
   await click('Expand Outline a trip')
   await label('Compare routes').check()
   await label('Outline a trip').check()
-  await click('Add task with details', page.locator('.plan-card'))
+  await click('Add task after Lunch')
   await field('Task').fill('Leave the afternoon free')
   await field('Notes').fill('Keep time open after lunch')
   await click('Add task', dialog)
+  await click('Expand Eisenhower matrix')
   await add('Add to Important & urgent', 'Send invitation')
   await add('Add to Important, not urgent', 'Practice')
   await add('Add to Urgent, not important', 'Arrange delivery')
@@ -147,7 +149,7 @@ try {
   console.log('PASS: Daily plan, matrix, steps, focus, journal, reload, phone export and review reminder')
 
   await click('Long-term vision')
-  await click('Guided setup')
+  await click('New vision')
   for (const title of ['Take a trip', 'Book trains', 'Trip research', 'Compare tickets']) {
     await dialog.locator('input[name=entry]').fill(title)
     await click(title === 'Compare tickets' ? 'See my plan' : 'Next', dialog)
@@ -237,7 +239,7 @@ try {
   assert.deepEqual(JSON.parse(backup), await store())
   await click('Done', dialog)
   await click('Day plan')
-  await add('Add a task', 'Temporary edit')
+  await addDayTask(page, 'Temporary edit')
   await saved()
   await page.locator('button.local').click()
   const input = dialog.locator('input[type=file]')
@@ -252,7 +254,7 @@ try {
   await click('Replace workspace', dialog)
   await button('New vision').waitFor()
   await click('Day plan')
-  await label('Add a task').waitFor()
+  await daySlot(page).waitFor()
   assert.deepEqual(await store(), JSON.parse(backup))
   console.log('PASS: Export, invalid-file rejection, explicit restore and full workspace equality')
   for (const [width, height] of [

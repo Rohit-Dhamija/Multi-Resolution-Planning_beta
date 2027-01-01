@@ -34,12 +34,6 @@ const shot = async (name) => {
   await page.evaluate(() => document.fonts.ready)
   await page.screenshot({ path: `build/v3-${name}.png`, animations: 'disabled' })
 }
-async function addGroup(name, member) {
-  await click('New group')
-  await label('Group name', dialog).fill(name)
-  if (member) await dialog.getByRole('checkbox', { name: member }).check()
-  await click('Create group', dialog)
-}
 async function addInterval(group, name, start, end, progress) {
   await click(`Add activity to ${group}`, chart)
   await label('Activity name', dialog).fill(name)
@@ -49,6 +43,34 @@ async function addInterval(group, name, start, end, progress) {
   await click('Add activity', dialog)
 }
 const marker = async (root) => root.locator('.today-line').evaluate((el) => el.style.left)
+async function dragMilestone(target, units, delta, expected, release = 'drop') {
+  const line = chart.locator('.milestone-line')
+  const caption = chart.locator('.guide-label:not(.today-label) button')
+  const handle = target === 'line' ? chart.locator('.milestone-hit') : caption
+  await handle.scrollIntoViewIfNeeded()
+  const rect = await handle.boundingBox()
+  const x = rect.x + rect.width / 2
+  const y = rect.y + (target === 'line' ? 3 : rect.height / 2)
+  const step = (await chart.locator('.chart-headers').boundingBox()).width / units
+  const before = await plan('vision')
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x + delta * step, y, { steps: 5 })
+  for (const element of [line, caption])
+    assert.equal(await element.getAttribute('data-slot'), String(expected))
+  assert.deepEqual(await plan('vision'), before, 'a drag preview is not a save')
+  if (release === 'cancel') await page.keyboard.press('Escape')
+  if (release === 'return') await page.mouse.move(x, y)
+  await page.mouse.up()
+  assert.equal(await dialog.count(), 0)
+  const after = await plan('vision')
+  if (release === 'drop') {
+    assert.equal(after.source, before.source.replace('{Interview}{8}', `{Interview}{${expected}}`))
+    await page.keyboard.press('ControlOrMeta+z')
+  }
+  assert.deepEqual(await plan('vision'), before)
+  assert.equal(await line.getAttribute('data-slot'), '8')
+}
 mkdirSync('build', { recursive: true })
 try {
   await page.clock.setFixedTime(new Date('2027-01-17T14:59:00'))
@@ -68,11 +90,17 @@ try {
       await label('Through', dialog).fill('2027-12')
     }
     if (entry === 'Assemble a portfolio') {
-      assert.equal(await label('Group', dialog).locator('option:checked').innerText(), 'Choose a new role')
+      assert.equal(
+        await label('Which objective does this support?', dialog).locator('option:checked').innerText(),
+        'Choose a new role',
+      )
       await click('Violet', dialog)
       await shot('guided-project')
-    } else if (entry === 'Choose a new role') assert.equal(await label('Group', dialog).inputValue(), '')
-    else assert.equal(await label('Group', dialog).count(), 0)
+    } else if (entry === 'Choose a new role')
+      await label('Your long-term goal (optional)', dialog).fill('Career')
+    else if (entry === 'Prepare two samples')
+      assert.equal(await label('Which project does this support? (optional)', dialog).inputValue(), '')
+    else assert.equal(await dialog.locator('.group-picker').count(), 0)
     await click(entry === 'Write an introduction' ? 'See my plan' : 'Next', dialog)
   }
   await page.locator('[data-tour=vision]').waitFor()
@@ -94,7 +122,8 @@ try {
   assert.match(initial.plans[0].source, /\{Choose a new role\}\{1\}\{12\}/)
   assert.equal(initial.reviews.length, 4)
   assert.equal(initial.welcome, false)
-  assert.equal(initial.plans[0].groups, undefined)
+  assert.equal(initial.plans[0].groups[0].name, 'Career')
+  assert.deepEqual(initial.plans[0].groups[0].rows, [0])
   assert.deepEqual(
     initial.plans[1].groups.map(({ name, color, rows }) => [name, color, rows]),
     [['Choose a new role', 'violet', [0]]],
@@ -181,8 +210,10 @@ try {
     await chart.locator('.today-line').evaluate((el) => getComputedStyle(el).borderLeftColor),
     'rgb(0, 0, 255)',
   )
-  await addGroup('Career', 'Choose a new role')
-  await addGroup('Personal growth')
+  assert.equal(await button('New group').count(), 0)
+  await click('New vision')
+  await dialog.locator('input[name=goal]').fill('Personal growth')
+  await click('Save so far', dialog)
   await addInterval('Personal growth', 'Prepare a presentation', 3, 10, 80)
   await addInterval('Career', 'Send applications', 5, 11, 0)
   await click('Move group Personal growth up', chart)
@@ -223,6 +254,15 @@ try {
     'rgb(0, 128, 128)',
   )
   await saved()
+  const beforeToggle = await plan('vision')
+  const toggle = button('Show milestones', chart)
+  assert.equal(await toggle.getAttribute('aria-pressed'), 'true')
+  await toggle.click()
+  assert.equal(await chart.locator('.milestone-line, .guide-label').count(), 0)
+  assert.equal(await chart.locator('.today-line').count(), 1)
+  assert.deepEqual(await plan('vision'), beforeToggle)
+  await toggle.click()
+  assert.equal(await chart.locator('.milestone-line').count(), 1)
   await shot('night-groups')
   const source = (await plan('vision')).source
   const scroll = chart.locator('.timeline-scroll')
@@ -236,20 +276,44 @@ try {
     initialWidth,
   )
   assert.ok((await plan('vision')).viewport.zoom > 100)
+  await dragMilestone('label', 36, 2.2, 10)
+  await dragMilestone('label', 36, 3, 11, 'return')
+  await dragMilestone('line', 36, -2, 6, 'cancel')
+  await dragMilestone('line', 36, -9, 1)
   await chart.getByRole('button', { name: /Reset zoom/ }).click()
+  await addInterval('Career', 'Continue training', 10, 16, 35)
+  await click('Hide first year', chart)
+  await click('Hide last year', chart)
+  const clipped = await plan('vision')
+  await chart.locator('.mark').click()
+  await label('Start', dialog).selectOption('13')
+  await click('Duplicate', dialog)
+  const copied = await plan('vision')
+  assert.deepEqual(
+    copied.groups.map((g) => g.rows),
+    [[1], [0, 2, 3, 4]],
+  )
+  assert.deepEqual(copied.viewport, clipped.viewport)
+  assert.equal(copied.source.match(/progress=35\]\{Continue training\}\{10\}\{16\}/g)?.length, 2)
+  await page.keyboard.press('ControlOrMeta+z')
+  assert.deepEqual(await plan('vision'), clipped)
+  await page.keyboard.press('ControlOrMeta+z')
   await click('Hide first year', chart)
   await click('Hide last year', chart)
   assert.equal((await plan('vision')).source, source)
-  assert.deepEqual((await plan('vision')).viewport, { start: 12, end: 12, zoom: 100 })
+  assert.deepEqual((await plan('vision')).viewport, { start: 12, end: 36, zoom: 100 })
   await click('Save snapshot')
   await click('Save snapshot', dialog)
   const snap = page.locator('.snapshot').first()
   assert.equal(await snap.locator('.chart-caption').innerText(), 'Jan 17, 2027')
   assert.equal(await snap.locator('.mark').count(), 3)
+  assert.equal(await snap.locator('.milestone-hit, .guide-label button:enabled').count(), 0)
   assert.equal((await store()).snapshots[0].source, source)
   await page.reload()
   await click('Long-term vision')
   assert.equal(await chart.locator('.mark').count(), 0)
+  assert.equal(await chart.locator('.group-row').count(), 0)
+  assert.equal(await chart.locator('.row-title').count(), 0)
   await click('Show all years', chart)
   assert.equal(await chart.locator('.mark').count(), 3)
   await click('Full screen')
@@ -268,6 +332,8 @@ try {
 
   await click('Monthly plan')
   const before = await marker(chart)
+  assert.ok(Math.abs(parseFloat(before) - 1600 / 31) < 0.01)
+  assert.equal(await chart.locator('.today-label').count(), 1)
   await click('Plan reminders')
   const row = dialog.locator('.reviews > div').filter({ hasText: 'Monthly plan' })
   await click('Edit reminder', row)
@@ -300,11 +366,11 @@ try {
     'PASS: unchanged review captured, live marker rolled over while open, snapshot stayed fixed, monthly calendar pages preserved',
   )
   await click('Long-term vision')
-  await click('Plan settings', chart)
+  await click('Add divider', chart)
   await click('Add divider', dialog)
   await chart.locator('.divider').waitFor()
   await click('LaTeX', chart)
-  await click('Guided setup')
+  await click('New vision')
   await dialog.locator('input[name=entry]').fill('Learn a language')
   await click('Save so far', dialog)
   await button('Learn a language', chart).waitFor()
@@ -318,6 +384,12 @@ try {
 
   await click('Short-term projects')
   await click('New project')
+  await label('Group name', dialog).fill('New project group')
+  await click('Create group', dialog)
+  await button('Add activity to New project group', chart).waitFor()
+  await page.keyboard.press('ControlOrMeta+z')
+  assert.equal(await button('Add activity to New project group', chart).count(), 0)
+  await click('Add activity', chart)
   const picker = label('Group', dialog)
   assert.equal(await picker.inputValue(), '')
   assert.equal(await picker.getByRole('option', { name: 'Choose a new role' }).count(), 1)
@@ -326,7 +398,7 @@ try {
   await click('Amber', dialog)
   await shot('vision-as-group')
   await click('Add activity', dialog)
-  await click('New project')
+  await click('Add activity', chart)
   await label('Activity name', dialog).fill('Take a walk')
   await click('New group', dialog)
   await label('Group name', dialog).fill('Fitness')
@@ -350,7 +422,7 @@ try {
   assert.equal((await plan('projects')).groups[1].color, 'blue')
   assert.deepEqual((await store()).snapshots[0].groups, grouped.groups)
   await shot('project-colors')
-  await click('New project')
+  await click('Add activity', chart)
   await click('New group', dialog)
   await label('Group name', dialog).fill('Never committed')
   await click('Cancel', dialog)
@@ -383,6 +455,7 @@ try {
 
   // An older workspace can have projects and a vision, but no saved groups yet.
   const older = structuredClone(initial)
+  delete older.plans[0].groups
   delete older.plans[1].groups
   await page.evaluate(
     (data) => localStorage.setItem('multi-resolution-planning.workspace', JSON.stringify(data)),
@@ -390,7 +463,7 @@ try {
   )
   await page.reload()
   await click('Short-term projects')
-  await click('New project')
+  await click('Add activity', chart)
   assert.equal(await picker.locator('option:checked').innerText(), 'Choose a new role')
   await shot('first-project-group')
   await click('Cancel', dialog)

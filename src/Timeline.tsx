@@ -9,6 +9,7 @@ import {
   useState,
   type CSSProperties,
   type KeyboardEvent,
+  type MouseEvent,
   type PointerEvent,
   type ReactNode,
   type RefObject,
@@ -30,7 +31,7 @@ import {
 } from 'lucide-react'
 import { groupPaint } from './groupColors.ts'
 import { slotLabel, type Axis } from './horizons.ts'
-import { type Bar, type Chart, type Rule } from './tex.ts'
+import { defaultSeparatorColor, type Bar, type Chart, type Rule } from './tex.ts'
 import { IconButton } from './ui.tsx'
 import type { PlanGroup } from './workspace.ts'
 import {
@@ -38,9 +39,11 @@ import {
   chartView,
   clampZoom,
   fullView,
+  guideBoundary,
   maxZoom,
   minZoom,
   rowSections,
+  timelineSections,
   visibleHeaders,
   visibleInterval,
   type Bounds,
@@ -51,8 +54,10 @@ import './chartPaper.css'
 
 export type Operations = {
   editBar: (b: Bar) => void
+  editDivider: (b: Bar) => void
   editRule: (r: Rule) => void
   place: (b: Bar, start: number, end: number) => void
+  placeRule: (rule: Rule, slot: number) => void
   move: (row: number, dir: -1 | 1) => void
   append: (b: Bar) => void
   remove: (b: Bar) => void
@@ -66,6 +71,7 @@ export type ViewData = { chart: Chart; axis: Axis; ops?: Operations; groups?: Pl
 type TimelineProps = ViewData & {
   onExtend?: () => void
   scrollToEnd?: number
+  showMilestones?: boolean
   viewport?: Viewport
   saveViewport?: (vp: Viewport) => void
 }
@@ -198,15 +204,8 @@ function lanesFor(row: Bar[]) {
   }
   return lanes
 }
-function Mark({ bounds, units, axis, ops, bar, label }: { bar: Bar; label: string } & Figure) {
-  const [span, preview] = useState<[number, number] | null>(null)
+function useChartTip() {
   const [tip, show] = useState<CSSProperties | null>(null)
-  const drag = useRef<{ x: number; step: number; what: string; result?: [number, number] } | null>(null)
-  const dragged = useRef(false)
-  const [start, end] = span ?? [bar.start, bar.end]
-  const dates = range(axis, { start, end })
-  const value = dates + (bar.progress !== undefined ? ` · ${bar.progress}%` : '')
-  const name = bar.label || label
   const visible = tip !== null
   useEffect(() => {
     if (!visible) return
@@ -225,6 +224,17 @@ function Mark({ bounds, units, axis, ops, bar, label }: { bar: Bar; label: strin
       ...(r.top > 108 ? { bottom: innerHeight - r.top + 8 } : { top: r.bottom + 8 }),
     })
   }
+  return { tip, show, tooltip }
+}
+function Mark({ bounds, units, axis, ops, bar, label }: { bar: Bar; label: string } & Figure) {
+  const [span, preview] = useState<[number, number] | null>(null)
+  const { tip, show, tooltip } = useChartTip()
+  const drag = useRef<{ x: number; step: number; what: string; result?: [number, number] } | null>(null)
+  const dragged = useRef(false)
+  const [start, end] = span ?? [bar.start, bar.end]
+  const dates = range(axis, { start, end })
+  const value = dates + (bar.progress !== undefined ? ` · ${bar.progress}%` : '')
+  const name = bar.label || label
   function down(e: PointerEvent<HTMLButtonElement>) {
     if (!ops || e.button !== 0) return
     dragged.current = false
@@ -330,7 +340,7 @@ function panKeys(e: KeyboardEvent<HTMLDivElement>, units: number) {
 }
 const zoomSteps = [minZoom, 33, 50, 67, 80, 100, 125, 150, 175, 200, 250, 300, 350, maxZoom]
 function PanControls({
-  chart,
+  hasRows,
   axis,
   ops,
   scroll,
@@ -350,6 +360,7 @@ function PanControls({
     viewport: Viewport
     saveViewport: (vp: Viewport) => void
     setPitch: (px: number) => void
+    hasRows: boolean
     showRange: boolean
   }) {
   const { zoom } = viewport
@@ -567,7 +578,7 @@ function PanControls({
               <kbd>Shift</kbd> + scroll to move left or right
             </span>
           )}
-          {!!chart.rows.length && (
+          {hasRows && (
             <>
               <span>
                 <MousePointerClick /> Click to edit
@@ -587,10 +598,108 @@ function PanControls({
 }
 
 type Guide = Rule & { today?: boolean }
-function chartGuides(chart: Chart) {
-  const guides: Guide[] = chart.rules.slice()
+function useGuides(
+  { chart, axis, ops, bounds: { first, last }, units }: Figure,
+  scroll: RefObject<HTMLDivElement | null>,
+  showMilestones: boolean,
+) {
+  const [preview, setPreview] = useState<{ rule: Rule; slot: number } | null>(null)
+  const drag = useRef<{
+    rule: Rule
+    pointer: number
+    target: HTMLButtonElement
+    x: number
+    y: number
+    origin: number
+    slot?: number
+  } | null>(null)
+  const skipClick = useRef(false)
+  const editable = !!ops && showMilestones && chart.rules.length > 0
+  function cancel() {
+    const d = drag.current
+    if (!d) return
+    drag.current = null
+    setPreview(null)
+    if (d.target.hasPointerCapture(d.pointer)) d.target.releasePointerCapture(d.pointer)
+  }
+  useLayoutEffect(() => {
+    if (!editable) return
+    function escape(e: globalThis.KeyboardEvent) {
+      if (e.key !== 'Escape' || !drag.current) return
+      e.preventDefault()
+      cancel()
+    }
+    window.addEventListener('keydown', escape, true)
+    window.addEventListener('blur', cancel)
+    return () => {
+      window.removeEventListener('keydown', escape, true)
+      window.removeEventListener('blur', cancel)
+      cancel()
+    }
+  }, [editable, chart, first, last])
+  function down(e: PointerEvent<HTMLButtonElement>, rule: Rule) {
+    if (!editable || !e.isPrimary || e.button !== 0 || drag.current) return
+    const { left, step } = geometry(scroll.current!, units)
+    if (!step) return
+    e.currentTarget.setPointerCapture(e.pointerId)
+    skipClick.current = true
+    drag.current = {
+      rule,
+      pointer: e.pointerId,
+      target: e.currentTarget,
+      x: e.clientX,
+      y: e.clientY,
+      origin: (e.clientX - left) / step,
+    }
+  }
+  function motion(e: PointerEvent<HTMLButtonElement>) {
+    const d = drag.current
+    if (!d || e.pointerId !== d.pointer) return
+    // A label can be shifted inward, or stacked under a coincident rule.
+    // Preserve the grab offset in slots, even if the paper pans or zooms.
+    const { left, step } = geometry(scroll.current!, units)
+    if (
+      !step ||
+      (d.slot === undefined && Math.hypot(e.clientX - d.x, e.clientY - d.y) < Math.min(4, step / 2))
+    )
+      return
+    const delta = Math.round((e.clientX - left) / step - d.origin)
+    const slot = Math.max(first, Math.min(last, d.rule.slot + delta))
+    if (slot === d.slot) return
+    d.slot = slot
+    setPreview({ rule: d.rule, slot })
+  }
+  function finish(e: PointerEvent<HTMLButtonElement>) {
+    const d = drag.current
+    if (!d || e.pointerId !== d.pointer) return
+    motion(e)
+    drag.current = null
+    setPreview(null)
+    skipClick.current = d.slot !== undefined
+    if (d.slot !== undefined && d.slot !== d.rule.slot) ops?.placeRule(d.rule, d.slot)
+  }
+  function interrupted(e: PointerEvent<HTMLButtonElement>) {
+    if (drag.current?.pointer === e.pointerId) cancel()
+  }
+  function actions(rule: Guide) {
+    if (!ops) return { disabled: true }
+    if (rule.today) return { onClick: ops.today }
+    return {
+      onPointerDown: (e: PointerEvent<HTMLButtonElement>) => down(e, rule),
+      onPointerMove: motion,
+      onPointerUp: finish,
+      onPointerCancel: interrupted,
+      onLostPointerCapture: interrupted,
+      onClick: (e: MouseEvent) => {
+        // A cancelled or no-op drag can still emit a click. Keyboard clicks
+        // have no pointer sequence and must remain available after either.
+        if (!drag.current && (!skipClick.current || e.detail === 0)) ops.editRule(rule)
+      },
+    }
+  }
+  const guides: Guide[] = showMilestones ? chart.rules.slice() : []
   if (chart.today !== undefined) {
-    const label = chart.todayLabel ?? 'TODAY'
+    const label = axis?.unit === 'month' ? '' : (chart.todayLabel ?? 'TODAY')
     guides.unshift({
       today: true,
       slot: chart.today,
@@ -602,62 +711,88 @@ function chartGuides(chart: Chart) {
     })
   }
   return guides
+    .filter((g) => g.slot >= first && g.slot <= last)
+    .map((rule) => {
+      // Only the projection moves. The TeX editor keys sites by the original Rule.
+      const slot = preview?.rule === rule ? preview.slot : rule.slot
+      const at = guideBoundary({ slot, today: rule.today }, first)
+      const label = rule.today && rule.label === 'TODAY' ? 'Today line' : rule.label || 'Milestone'
+      const title = `${label} · ${slotLabel(axis, slot)}`
+      const button = { title, 'aria-label': title, 'data-slot': slot, ...actions(rule) }
+      return { rule, at, slot, button }
+    })
 }
-function GuideLines({ guides, first, units }: { guides: Guide[]; first: number; units: number }) {
+type GuideProps = { guides: ReturnType<typeof useGuides>; units: number; pitch: number }
+function GuideLines({ guides, units, pitch }: GuideProps) {
   const count = new Map<number, number>(),
     seen = new Map<number, number>()
-  for (const { slot } of guides) count.set(slot, (count.get(slot) ?? 0) + 1)
+  for (const { at } of guides) count.set(at, (count.get(at) ?? 0) + 1)
   return (
-    <div className="guides" aria-hidden="true">
-      {guides.map(({ slot, color, style, thickness, today }, i) => {
-        // A saved marker and one or more independent rules can share a boundary.
-        const n = count.get(slot)!,
-          index = seen.get(slot) ?? 0
-        seen.set(slot, index + 1)
-        const offset = (index - (n - 1) / 2) * Math.min(3, 10 / n)
+    <div className="guides">
+      {guides.map(({ rule, at, slot, button }, i) => {
+        const { color, style, thickness, today } = rule
+        // Fan out coincident rules without shifting the first one (Today
+        // when present) as milestones are shown and hidden.
+        const index = seen.get(at) ?? 0
+        seen.set(at, index + 1)
+        const total = count.get(at)!
+        const rank = (index % 2 ? 1 : -1) * Math.ceil(index / 2)
+        const gap = Math.min(3, 10 / total, pitch / (total + 1))
+        const offset = rank * gap
+        // Split the wider pointer target at the midpoints between strokes.
+        // Reserve Today's share too, so it can't move a nearby milestone.
+        const radius = Math.min(12, pitch / 2)
+        const start = rank === -Math.floor((total - 1) / 2) ? -radius : offset - gap / 2
+        const end = rank === Math.floor(total / 2) ? radius : offset + gap / 2
         const weight =
           thickness === 'ultra thick' ? 3 : thickness?.endsWith('thick') || (today && !thickness) ? 2 : 1
         return (
-          <span
-            key={i}
-            className={today ? 'today-line' : 'milestone-line'}
-            style={{
-              left: pct((slot - first + 1) / units),
-              marginLeft: offset - weight / 2,
-              borderLeftColor: ink(color),
-              borderLeftWidth: weight,
-              borderLeftStyle:
-                style === 'dotted' || style === 'dashed' || style === 'solid'
-                  ? style
-                  : today
-                    ? 'solid'
-                    : 'dashed',
-              opacity: thickness === 'ultra thin' ? 0.75 : 1,
-            }}
-          />
+          <Fragment key={i}>
+            {!today && !button.disabled && (
+              <button
+                type="button"
+                className="milestone-hit"
+                {...button}
+                aria-label={`Edit milestone line · ${button.title}`}
+                tabIndex={rule.label ? -1 : 0}
+                style={{ left: pct(at / units), marginLeft: start, width: end - start }}
+              />
+            )}
+            <span
+              aria-hidden="true"
+              data-slot={slot}
+              className={today ? 'today-line' : 'milestone-line'}
+              data-first={at === 0 || undefined}
+              style={{
+                left: pct(at / units),
+                marginLeft: at === 0 ? 0 : offset - weight / 2,
+                borderLeftColor: ink(color),
+                borderLeftWidth: weight,
+                borderLeftStyle:
+                  style === 'dotted' || style === 'dashed' || style === 'solid'
+                    ? style
+                    : today
+                      ? 'solid'
+                      : 'dashed',
+                opacity: thickness === 'ultra thin' ? 0.75 : 1,
+              }}
+            />
+          </Fragment>
         )
       })}
     </div>
   )
 }
-function GuideLabels({
-  guides,
-  bounds,
-  units,
-  axis,
-  ops,
-  pitch,
-}: Figure & { guides: Guide[]; pitch: number }) {
-  if (!guides.some((g) => g.label)) return null
+function GuideLabels({ guides, units, pitch }: GuideProps) {
+  if (!guides.some((g) => g.rule.label)) return null
   return (
     <div className="chart-row guide-row">
       <div className="chart-label" />
       <div className="guide-labels chart-key">
-        {guides.map((rule, i) => {
+        {guides.map(({ rule, at, button }, i) => {
           if (!rule.label) return null
           // Reserve columns on both sides. CSS grid flows intersecting labels
           // onto fresh lines and keeps each anchor attached to its own slot.
-          const at = rule.slot - bounds.first + 1
           const radius = Math.ceil(Math.min(130, (rule.label.length + 1) * 6) / pitch)
           // At the start or end, shift the label's space inwards instead of
           // losing half of it (notably TODAY in January on a compact chart).
@@ -669,17 +804,9 @@ function GuideLabels({
             '--bleed': end === units ? 'var(--end-pad)' : '0px',
             color: ink(rule.color, true),
           } as CSSProperties
-          const label = rule.today && rule.label === 'TODAY' ? 'Today line' : rule.label
-          const title = `${label} · ${slotLabel(axis, rule.slot)}`
           return (
             <div className={`guide-label ${rule.today ? 'today-label' : ''}`} key={i} style={style}>
-              <button
-                type="button"
-                title={title}
-                aria-label={title}
-                disabled={!ops}
-                onClick={() => (rule.today ? ops?.today() : ops?.editRule(rule))}
-              >
+              <button type="button" {...button}>
                 {formatted(rule)}
               </button>
             </div>
@@ -697,14 +824,12 @@ function groupStyle(group: PlanGroup) {
 
 function ActivityGroup({
   group,
-  count,
   first,
   last,
   ops,
   children,
 }: {
   group: PlanGroup
-  count: number
   first: boolean
   last: boolean
   ops?: Operations
@@ -715,6 +840,11 @@ function ActivityGroup({
   const [local, fold] = useState<boolean>()
   const folded = (ops?.toggleGroup ? undefined : local) ?? group.folded ?? false
   const label = `${folded ? 'Expand' : 'Collapse'} group ${group.name}`
+  const text = useRef<HTMLSpanElement>(null)
+  const { tip, show, tooltip } = useChartTip()
+  function revealName() {
+    if (text.current && text.current.scrollWidth > text.current.clientWidth) tooltip(text.current)
+  }
   return (
     <>
       <div className="chart-row group-row" style={groupStyle(group)}>
@@ -724,19 +854,24 @@ function ActivityGroup({
             className="group-toggle"
             aria-expanded={!folded}
             aria-controls={id}
-            aria-describedby={`${id}-count`}
-            title={label}
+            onFocus={revealName}
+            onBlur={() => show(null)}
+            onPointerEnter={revealName}
+            onPointerLeave={() => show(null)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') show(null)
+            }}
             aria-label={label}
             onClick={() => (ops?.toggleGroup ? ops.toggleGroup(group.id) : fold(!folded))}
           >
             {folded ? <ChevronRight /> : <ChevronDown />}
-            <span>
-              {group.name}&nbsp;
-              <span className="group-count" id={`${id}-count`}>
-                ({count})
-              </span>
-            </span>
+            <span ref={text}>{group.name}</span>
           </button>
+          {tip && (
+            <div role="tooltip" className="chart-tip" style={tip}>
+              {group.name}
+            </div>
+          )}
           {ops && (
             <div className="group-actions no-print">
               {ops.addInGroup && (
@@ -782,21 +917,44 @@ function ActivityGroup({
   )
 }
 
+function DividerLine({ bar, ops }: { bar: Bar; ops?: Operations }) {
+  // A divider spans the entire chart, including when the viewport is trimmed.
+  // Improve the old app's faint default on screen without rewriting imported or saved TeX.
+  const color =
+    bar.fill === defaultSeparatorColor || bar.fill === 'gray!20'
+      ? undefined
+      : (ink(bar.fill) ?? fill(bar.fill))
+  const line = <span className="band" style={{ backgroundColor: color }} />
+  if (!ops) return line
+  return (
+    <button
+      type="button"
+      className="divider-edit"
+      aria-label="Edit divider"
+      title="Edit divider"
+      onClick={() => ops.editDivider(bar)}
+    >
+      {line}
+    </button>
+  )
+}
+
 function ActivityRow({
   view,
   index,
+  bars: row,
   name,
   first,
   last,
 }: {
   view: Figure
   index: number
+  bars: Bar[]
   name: string
   first: boolean
   last: boolean
 }) {
-  const { chart, ops, bounds } = view
-  const row = chart.rows[index]
+  const { ops } = view
   if (!row.length)
     return (
       <div className="chart-row spacer">
@@ -806,7 +964,7 @@ function ActivityRow({
     )
   const divider = row.length === 1 && row[0].separator
   const title = rowTitle(row, name)
-  const lanes = lanesFor(row.filter((b) => b.start <= bounds.last && b.end >= bounds.first))
+  const lanes = lanesFor(row)
   return (
     <div className={`chart-row ${divider ? 'divider' : ''}`}>
       <div className="chart-label" title={name}>
@@ -848,26 +1006,15 @@ function ActivityRow({
         )}
       </div>
       <div className="row-tracks">
-        {!lanes.length && <div className="track" />}
         {lanes.map((lane, n) => (
           <div className="track" key={n}>
-            {lane.map((b, j) => {
-              if (!b.separator) return <Mark {...view} key={j} label={name} bar={b} />
-              const band = visibleInterval(b, bounds)!
-              return (
-                <span
-                  className="band"
-                  key={j}
-                  style={
-                    {
-                      left: pct(band.left),
-                      width: pct(band.width),
-                      '--divider-ink': fill(b.fill),
-                    } as CSSProperties
-                  }
-                />
-              )
-            })}
+            {lane.map((b, j) =>
+              b.separator ? (
+                <DividerLine key={j} bar={b} ops={ops} />
+              ) : (
+                <Mark {...view} key={j} label={name} bar={b} />
+              ),
+            )}
           </div>
         ))}
       </div>
@@ -927,6 +1074,7 @@ export function Timeline({
   groups,
   onExtend,
   scrollToEnd,
+  showMilestones = true,
   viewport: saved,
   saveViewport,
 }: TimelineProps) {
@@ -938,28 +1086,33 @@ export function Timeline({
   const { viewport, bounds, units } = chartView(chart, axis, selected)
   const { first, last } = bounds
   const view = { chart, axis, ops, bounds, units }
-  const guides = chartGuides(chart).filter((guide) => guide.slot >= first && guide.slot <= last)
-  const sections = rowSections(chart.rows.length, groups)
-  const grouped = !!groups?.length
-  const names = chart.rows.map(rowName)
-  const groupWidth = groups?.reduce((n, g) => Math.max(n, g.name.length + 5), 0) ?? 0
-  const longest = names.reduce((n, name) => Math.max(n, name.length), groupWidth)
-  const headers = useMemo(() => visibleHeaders(chart, { first, last }), [chart, first, last])
+  const guides = useGuides(view, scroll, showMilestones)
+  const sections = timelineSections(chart, bounds, groups)
+  const grouped = sections.some((section) => section.group)
+  const hasRows = sections.some((section) => section.rows.length)
+  const names: string[] = []
+  let groupLength = 0,
+    longest = 0
+  for (const { group, rows } of sections) {
+    if (group) groupLength = Math.max(groupLength, group.name.length)
+    for (const { index, bars } of rows) {
+      // A visible continuation may rely on a label in the hidden part of its row.
+      names[index] = rowName(bars.some((bar) => bar.label) ? bars : chart.rows[index])
+      longest = Math.max(longest, names[index].length)
+    }
+  }
+  // Reserve room for the disclosure and the four editor buttons before clipping the title.
+  const labelWidth = `${longest * 0.54 + 2.25}em`
+  const groupWidth = `${groupLength * 0.59 + 2.5}em + ${ops ? 112 : 0}px`
+  const headers = useMemo(() => visibleHeaders(chart, { first, last }, axis), [chart, first, last, axis])
   const month = axis?.unit === 'month'
   const day = axis?.unit === 'day'
-  // Thin only known calendar levels, not custom titles or the underlying grid.
-  const hideFine = (month && pitch < 14) || (day && pitch < 22)
-  const hideMiddle = (month && pitch < 8) || (day && pitch < 15)
-  const detail = hideMiddle ? 1 : hideFine ? 2 : 3
   const headerRows = useMemo(
     () =>
       headers.map((row, i) => {
-        // Printing is synchronous: don't wait for a screen resize to put
-        // the authored detail back into a compact calendar.
+        // Thin weekdays only. Keep quarters, day numbers and custom titles.
         const printOnly =
-          i >= detail &&
-          i < 3 &&
-          (month || i === 1 || row.every((cell) => /^(Sun|Mon|Tue|Wed|Thu|Fri|Sat)$/.test(cell.label)))
+          day && i === 2 && pitch < 22 && row.every((c) => /^(Sun|Mon|Tue|Wed|Thu|Fri|Sat)$/.test(c.label))
         return (
           <div className={printOnly ? 'slots print-detail' : 'slots'} key={i}>
             {row.map((cell, j) => (
@@ -975,16 +1128,17 @@ export function Timeline({
           </div>
         )
       }),
-    [headers, detail, month, pitch],
+    [headers, day, pitch],
   )
   const style = {
     '--columns': units,
-    '--preferred-label': `${longest * 0.54 + 2.25}em`,
+    '--preferred-label': grouped ? `max(${labelWidth}, ${groupWidth})` : labelWidth,
     // Measure month axes against the actual space after labels and end padding.
     // Days and custom headings keep their existing minimum slot width.
     '--pitch': month ? '0px' : '29px',
     '--zoom': axisScale(axis, units, viewport.zoom),
-    '--end-pad': guides.some((g) => g.slot === last && g.label) ? '2.4em' : '1.25em',
+    // Keep the scale fixed even when a label at the end is toggled off.
+    '--end-pad': chart.rules.some((g) => g.slot === last && g.label) ? '2.4em' : '1.25em',
   } as CSSProperties
   return (
     <div
@@ -995,7 +1149,7 @@ export function Timeline({
       style={style}
     >
       <PanControls
-        {...{ ...view, id, scroll, onExtend, scrollToEnd, viewport, setPitch }}
+        {...{ ...view, id, scroll, onExtend, scrollToEnd, viewport, setPitch, hasRows }}
         showRange={month && headers[0].some((cell) => cell.span * pitch < minYearWidth)}
         saveViewport={saveViewport ?? setLocal}
       />
@@ -1016,41 +1170,29 @@ export function Timeline({
             <div className="chart-headers">{headerRows}</div>
           </div>
           <div className="chart-rows">
-            {sections.map(({ group, rows }, section) => {
-              const items = rows.map((i, j) => (
-                <ActivityRow
-                  key={i}
-                  view={view}
-                  index={i}
-                  name={names[i]}
-                  first={j === 0}
-                  last={j === rows.length - 1}
-                />
+            {sections.map(({ group, rows, first, last }) => {
+              const items = rows.map((row) => (
+                <ActivityRow key={row.index} view={view} name={names[row.index]} {...row} />
               ))
               return group ? (
-                <ActivityGroup
-                  key={`g${group.id}`}
-                  group={group}
-                  ops={ops}
-                  count={rows.length}
-                  first={section === 1}
-                  last={section === sections.length - 1}
-                >
+                <ActivityGroup key={`g${group.id}`} group={group} ops={ops} first={first} last={last}>
                   {items}
                 </ActivityGroup>
               ) : (
                 <Fragment key="ungrouped">{items}</Fragment>
               )
             })}
-            {!chart.rows.length && !grouped && (
+            {!hasRows && !grouped && (
               <div className="chart-row no-row">
-                <div className="chart-label">No activities yet</div>
+                <div className="chart-label">
+                  {chart.rows.length ? 'No activities in view' : 'No activities yet'}
+                </div>
                 <div className="track" />
               </div>
             )}
-            <GuideLines guides={guides} first={first} units={units} />
+            <GuideLines guides={guides} units={units} pitch={pitch} />
           </div>
-          <GuideLabels {...view} guides={guides} pitch={pitch} />
+          <GuideLabels guides={guides} units={units} pitch={pitch} />
         </div>
       </div>
     </div>
@@ -1094,9 +1236,14 @@ export function ChartTable({ chart, axis, ops, groups }: ViewData) {
                   {ops && (
                     <td>
                       {b.separator ? (
-                        <IconButton name="Delete divider" onClick={() => ops.remove(b)}>
-                          <Trash2 />
-                        </IconButton>
+                        <>
+                          <IconButton name="Edit divider" onClick={() => ops.editDivider(b)}>
+                            <Pencil />
+                          </IconButton>
+                          <IconButton name="Delete divider" onClick={() => ops.remove(b)}>
+                            <Trash2 />
+                          </IconButton>
+                        </>
                       ) : (
                         <IconButton
                           name={`Edit row ${i + 1} interval ${j + 1}`}

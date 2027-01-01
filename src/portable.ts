@@ -1,5 +1,5 @@
 import { longDate } from './calendar.ts'
-import { type Block, type Page, type Workspace, decode } from './workspace.ts'
+import { type Block, type Page, type Workspace, decode, workspaceVersion } from './workspace.ts'
 
 type Loaded = { data: string | null; path: string; error?: string; recovery?: string }
 declare global {
@@ -17,8 +17,10 @@ declare global {
 }
 const key = 'multi-resolution-planning.workspace'
 const previous = `${key}.previous`
+const beforeUpgrade = `${key}.before-upgrade.5`
 let lastWebValue: string | null = null
 let webLoadError: string | undefined
+let profileVersion: number | undefined
 export function readStore(): Loaded {
   try {
     if (window.plannerDesktop) return window.plannerDesktop.load()
@@ -37,18 +39,36 @@ export function readStore(): Loaded {
 }
 export function persist(data: Workspace, mode: 'save' | 'restore' | 'recover' = 'save'): string | null {
   try {
-    const next = JSON.stringify(data)
+    if (profileVersion !== undefined && profileVersion > 5)
+      return 'This workspace uses a newer format. Open it with a newer version of the planner.'
+    const version = workspaceVersion(data, profileVersion)
+    const next = JSON.stringify({ ...data, version })
     const recover = mode === 'recover'
-    if (window.plannerDesktop) return window.plannerDesktop.save(next, recover, mode === 'restore')
+    if (window.plannerDesktop) {
+      const error = window.plannerDesktop.save(next, recover, mode === 'restore')
+      if (!error) profileVersion = version
+      return error
+    }
     if (webLoadError && !recover) return webLoadError
     if (localStorage.getItem(key) !== lastWebValue)
       return 'Another window changed this workspace. Export your copy before reloading.'
     if (lastWebValue !== null && lastWebValue !== next) {
       if (recover) localStorage.setItem(`${key}.damaged.${Date.now()}`, lastWebValue)
-      else localStorage.setItem(previous, lastWebValue)
+      else {
+        // Retain the original outside rotation. Reuse it on retry if the primary write ran out of space.
+        if (version === 5 && profileVersion !== 5) {
+          const retained = localStorage.getItem(beforeUpgrade)
+          if (retained !== lastWebValue) {
+            const copy = retained === null ? beforeUpgrade : `${beforeUpgrade}.${crypto.randomUUID()}`
+            localStorage.setItem(copy, lastWebValue)
+          }
+        }
+        localStorage.setItem(previous, lastWebValue)
+      }
     }
     localStorage.setItem(key, next)
     lastWebValue = next
+    profileVersion = version
     webLoadError = undefined
     return null
   } catch (e) {
@@ -75,7 +95,19 @@ export function loadWorkspace() {
       /* still offer manual backup import */
     }
   }
-  return { current, error, path: stored.path, recovery }
+  profileVersion = current?.version ?? recovery?.version
+  if (error && stored.data !== null) {
+    // A rejected schema can still identify an upgraded or unsupported primary.
+    // Don't let recovery from an older copy silently downgrade that profile.
+    try {
+      const version = JSON.parse(stored.data)?.version
+      if (Number.isInteger(version)) profileVersion = version
+    } catch {
+      /* unreadable primary: retain the recovery copy's format */
+    }
+  }
+  const fresh = stored.data === null && stored.recovery === undefined && !error
+  return { current, error, path: stored.path, recovery, fresh, version: profileVersion }
 }
 export const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
 export function exportText(filename: string, data: string) {

@@ -535,6 +535,9 @@ export function Restore({
             entries. Restoring replaces everything; it does not merge. Save a backup of the current workspace
             first.
           </p>
+          {pending.version === 5 && (
+            <p>This backup uses the custom color format. Version 1.0.0 won’t open the restored workspace.</p>
+          )}
           <div className="actions">
             <button
               onClick={() => {

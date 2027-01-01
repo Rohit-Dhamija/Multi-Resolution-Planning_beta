@@ -24,6 +24,7 @@ import {
   recordedDays,
   snapshotOf,
   workingSource,
+  workspaceVersion,
 } from '../src/workspace.ts'
 import { mobileDay } from '../src/portable.ts'
 
@@ -112,7 +113,7 @@ test('restore rejects malformed, wrong-version, duplicate and incomplete data be
   for (const invalid of [
     null,
     [],
-    { ...w, version: 5 },
+    { ...w, version: 6 },
     { ...w, extra: 'no' },
     { ...w, plans: w.plans.slice(1) },
     { ...w, plans: w.plans.concat(w.plans[0]) },
@@ -124,6 +125,36 @@ test('restore rejects malformed, wrong-version, duplicate and incomplete data be
   assert.throws(() => decode(JSON.stringify(w)))
   assert.throws(() => decode('{'))
 })
+test('only format 5 accepts custom RGB on either a live plan or a saved snapshot', () => {
+  const day = '2027-01-02'
+  const w = blank(day)
+  w.snapshots.push(snapshotOf(w.plans[0], 'Earlier', day, day))
+  for (const chart of [w.plans[0], w.snapshots[0]]) {
+    const group = { id: 'group', name: 'Practice', rows: [] }
+    for (const version of [1, 2, 3, 4]) {
+      const base = version < 3 ? { ...w, theme: undefined, daySnapshots: undefined } : w
+      chart.groups = [{ ...group, color: 'amber' }]
+      const classic = decode(JSON.stringify({ ...base, version }))
+      assert.equal(workspaceVersion(classic), 4)
+      assert.deepEqual(classic, w)
+      chart.groups[0].color = '#Fd0Aa5'
+      assert.throws(() => decode(JSON.stringify({ ...base, version })), /color/)
+    }
+    const next = { ...w, version: workspaceVersion(w) }
+    assert.equal(next.version, 5)
+    assert.deepEqual(decode(JSON.stringify(next)), next)
+    for (const color of ['#fff', '#12345678', '#12abx0', 'ABCDEF', '#123456 ', '#123456\n', 'red', 0, null]) {
+      Object.assign(chart.groups![0], { color })
+      assert.throws(() => decode(JSON.stringify(next)), /color/)
+      assert.throws(() => workspaceVersion(next), /color/)
+    }
+    delete chart.groups
+    assert.equal(workspaceVersion(next), 5)
+    assert.equal(workspaceVersion(w, next.version), 5)
+    assert.deepEqual(decode(JSON.stringify(next)), next)
+  }
+})
+
 test('a first child preserves the previous entry once without copying notes or provenance', () => {
   for (const value of [{ hours: '0' }, { hours: '0.50' }, { parallel: true }]) {
     const parent = { ...makeBlock('Edited'), note: 'Keep here', copiedFrom: 'source', moved: true }
@@ -213,7 +244,7 @@ test('v2 and v3 imports move live parent hours to completed leaves without rewri
   }
 })
 
-test('only v4 accepts true day flags on dated subtrees, including daily snapshots', () => {
+test('v4 and v5 accept true day flags on dated subtrees, including daily snapshots', () => {
   const day = '2027-01-02'
   const w = blank(day)
   assert.equal(w.version, 4)
@@ -230,6 +261,8 @@ test('only v4 accepts true day flags on dated subtrees, including daily snapshot
     focus: '',
   })
   assert.deepEqual(decode(JSON.stringify(w)), w)
+  const upgraded = { ...w, version: 5 }
+  assert.deepEqual(decode(JSON.stringify(upgraded)), upgraded)
   for (const invalid of [
     { parallel: false },
     { parallel: 'true' },

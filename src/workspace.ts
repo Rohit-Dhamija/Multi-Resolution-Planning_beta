@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { iso, monthOf, monthLabel, planningDate, validDay } from './calendar.ts'
 import { layers, liveSource, template, titles, type Layer } from './horizons.ts'
-import { groupColors } from './groupColors.ts'
+import { groupColors, isCustomColor, type GroupColor } from './groupColors.ts'
 import { defaultReviews } from './reviews.ts'
 import { parseTex } from './tex.ts'
 
@@ -74,11 +74,13 @@ const task = z
   .refine(validEntry, entryError)
   .refine((t) => !isMatrix(t.place) || noDayFlags(t), 'Parallel and moved records require a dated task')
 const earlierTask = task.refine(noDayFlags, 'Parallel and moved records require workspace version 4')
+const validColor = (value: unknown): value is GroupColor =>
+  typeof value === 'string' && (isCustomColor(value) || groupColors.some((color) => color === value))
 const group = z.strictObject({
   id,
   name,
   rows: z.array(z.int().nonnegative()),
-  color: z.enum(groupColors).optional(),
+  color: z.custom<GroupColor>(validColor, 'Invalid group color').optional(),
   folded: z.boolean().optional(),
 })
 export type PlanGroup = z.infer<typeof group>
@@ -183,13 +185,13 @@ const schema = z
     }),
     z.strictObject({
       ...themed,
-      version: z.literal(4),
+      version: z.literal([4, 5]),
       tasks: z.array(task),
       daySnapshots: z.array(daySnapshot),
     }),
   ])
   .transform((data) => {
-    if (data.version === 4) return data
+    if (data.version === 4 || data.version === 5) return data
     // Migrate only the editable outline. Frozen daily reviews keep their original entries.
     for (const item of allBlocks(data.tasks)) if (item.steps.length) preserveParentEntry(item)
     return data.version === 3
@@ -204,6 +206,8 @@ const schema = z
     const ids = new Set<string>()
     for (const p of [...data.plans, ...data.snapshots]) {
       if (!p.groups?.length) continue
+      if (data.version !== 5 && p.groups.some((g) => g.color && isCustomColor(g.color)))
+        ctx.addIssue({ code: 'custom', message: 'Custom group colors require workspace version 5' })
       let count: number
       try {
         count = parseTex(p.source).rows.length
@@ -237,6 +241,22 @@ export type Plan = z.infer<typeof plan>
 export type Snapshot = z.infer<typeof snapshot>
 export type Review = z.infer<typeof review>
 export type Page = Layer | 'daily'
+
+// Only committed chart data can opt in. Keep the format even when undo or a
+// restored backup removes the last custom color. Never promote untrusted imports.
+export function workspaceVersion(data: Workspace, previousVersion?: number): 4 | 5 {
+  if (data.version !== 4 && data.version !== 5) throw Error('Unsupported workspace version.')
+  let version = previousVersion === 5 ? 5 : data.version
+  for (const chart of [...data.plans, ...data.snapshots]) {
+    for (const { color } of chart.groups ?? []) {
+      if (color === undefined) continue
+      if (!validColor(color)) throw Error('Invalid group color.')
+      if (isCustomColor(color)) version = 5
+    }
+  }
+  return version
+}
+
 export function decode(raw: string): Workspace {
   let json
   try {
@@ -297,7 +317,11 @@ export function calendarPlan(layer: Layer, start: string, today: string): Plan {
     ...makePlan(layer, name, template(layer, start, span, today)),
     managed: true,
     followToday: true,
-    ...(layer === 'monthly' ? { calendarMonth: start } : {}),
+    // Fit the initial view to three years of vision or one year of projects.
+    // Keep the full five- and two-year sources for editing and snapshots.
+    ...(layer === 'monthly'
+      ? { calendarMonth: start }
+      : { viewport: { start: 0, end: span - (layer === 'vision' ? 36 : 12), zoom: 100 } }),
   }
 }
 export function blank(today = iso()): Workspace {

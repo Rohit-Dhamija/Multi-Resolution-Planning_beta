@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import {
   Bell,
-  ChartNoAxesCombined,
   CalendarPlus,
   CalendarRange,
   ChevronLeft,
@@ -200,23 +199,34 @@ export function DayHeading({ open }: Open) {
   const copyLabel = carryLabel(date, today)
   return (
     <>
-      <div className="spread page-heading day-heading">
-        <div className="day-date">
-          <button
-            className="date-tile"
-            onClick={() => show(true)}
-            title="Open calendar"
-            aria-haspopup="dialog"
-          >
-            <span>{dateLabel(date, { month: 'short' })}</span>
-            <strong>{Number(date.slice(-2))}</strong>
-          </button>
-          <div aria-live="polite" aria-atomic="true">
-            <div className="eyebrow">
-              {selected} · {date.slice(0, 4)}
+      <div className="day-heading">
+        <div className="spread day-summary">
+          <div className="day-date">
+            <button
+              className="date-tile"
+              onClick={() => show(true)}
+              title="Open calendar"
+              aria-haspopup="dialog"
+            >
+              <span>{dateLabel(date, { month: 'short' })}</span>
+              <strong>{Number(date.slice(-2))}</strong>
+            </button>
+            <div aria-live="polite" aria-atomic="true">
+              <div className="eyebrow">
+                {selected} · {date.slice(0, 4)}
+              </div>
+              <h1>{dateLabel(date, { weekday: 'long', month: 'long', day: 'numeric' })}</h1>
             </div>
-            <h1>{dateLabel(date, { weekday: 'long', month: 'long', day: 'numeric' })}</h1>
           </div>
+          <button
+            className="primary carry no-print"
+            onClick={() => copy()}
+            disabled={!validDay(next)}
+            title="Copy the plan and unfinished work to the following day"
+          >
+            <CalendarPlus />
+            {copyLabel}
+          </button>
         </div>
         <div className="actions date-controls no-print">
           <div className="date-browse" role="group" aria-label="Day navigation">
@@ -246,22 +256,6 @@ export function DayHeading({ open }: Open) {
           <button onClick={() => open('phone')} title="Export day">
             <Smartphone />
             <span>Export day</span>
-          </button>
-          <button className="focus-history-link" onClick={() => open('focus')} title="Deep work history">
-            <ChartNoAxesCombined />
-            <span>Deep work history</span>
-          </button>
-          <button
-            className="primary carry"
-            onClick={() => copy()}
-            disabled={!validDay(next)}
-            aria-label={copyLabel}
-            aria-keyshortcuts="Control+D Meta+D"
-            title={`Copy the plan and unfinished work to the following day · ${navigator.platform.startsWith('Mac') ? '⌘' : 'Ctrl+'}D`}
-          >
-            <CalendarPlus />
-            {copyLabel}
-            <kbd aria-hidden="true" data-label={navigator.platform.startsWith('Mac') ? '⌘D' : 'Ctrl+D'} />
           </button>
         </div>
       </div>

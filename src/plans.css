@@ -82,6 +82,11 @@
 .toolbar button.link {
   color: var(--muted);
 }
+.toolbar button[aria-pressed='true'] {
+  background: var(--selected);
+  color: var(--green);
+  border-color: currentColor;
+}
 .today-setting {
   display: flex;
   align-items: center;
@@ -93,6 +98,11 @@
 }
 .chart-foot {
   margin-top: 15px;
+}
+@media screen {
+  .chart-caption .full-caption {
+    display: none;
+  }
 }
 .chart-caption {
   font: 400 16px/1.4 var(--figure-font);
@@ -247,7 +257,7 @@
   position: relative;
   isolation: isolate;
 }
-.timeline :is(button.row-title, button.mark, .guide-label button) {
+.timeline :is(button.row-title, button.mark, button.divider-edit, button.milestone-hit, .guide-label button) {
   border: none;
   border-radius: 0;
   background: none;
@@ -380,8 +390,8 @@
   min-height: var(--row-height);
   border-bottom: 1px dotted var(--grid);
 }
-.chart-card .chart-rows .chart-row:not(.group-row):hover,
-.chart-card .chart-rows .chart-row:not(.group-row):hover .chart-label {
+.chart-card .chart-rows .chart-row:not(.group-row, .divider):hover,
+.chart-card .chart-rows .chart-row:not(.group-row, .divider):hover .chart-label {
   background-color: var(--figure-hover);
 }
 /* On grouped charts extend the calendar frame around the frozen column.
@@ -442,18 +452,22 @@
   letter-spacing: normal;
   border-radius: 4px;
   text-align: left;
-  white-space: normal;
-  overflow-wrap: anywhere;
-  text-wrap: balance;
+  min-width: 0;
+  max-width: 100%;
 }
-.group-count,
+.group-toggle > span {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.group-toggle > svg {
+  flex: none;
+}
+.group-row .chart-label:has(.chart-tip) {
+  z-index: 6;
+}
 .group-actions button.icon {
   color: var(--group-ink);
-}
-.group-count {
-  font-weight: 500;
-  font-size: 0.86em;
-  font-variant-numeric: tabular-nums;
 }
 .group-actions {
   display: flex;
@@ -489,17 +503,23 @@
 .chart-card .divider .chart-label:is(:hover, :focus-within) > span {
   visibility: visible;
 }
-/* A divider breaks the calendar grid without becoming an activity bar. */
-.divider .track {
-  background: var(--figure-paper);
+/* The whole track is a hit target, but only the hairline gets ink. */
+.divider-edit {
+  position: absolute;
+  inset: 0;
+  outline-offset: -3px;
 }
 .band {
   position: absolute;
+  inset-inline: 0;
   top: 50%;
   height: 1px;
-  background: var(--grid);
-  background: color-mix(in srgb, var(--grid) 80%, var(--divider-ink, var(--rule)));
-  pointer-events: none;
+  background-color: #475569;
+}
+@media screen {
+  .plans[data-chart-theme='dark'] .band {
+    background-color: #bdcadd;
+  }
 }
 .row-actions {
   position: absolute;
@@ -531,8 +551,25 @@
   color: var(--muted);
   min-height: 74px;
 }
-.guides {
+/* Paint strokes over bars, but put their wider hit areas underneath the
+   bar fill, resize handles and divider controls at every crossing. */
+.guides > span,
+.track :is(.paint, [data-handle], .divider-edit) {
   z-index: 1;
+}
+.milestone-hit {
+  position: absolute;
+  inset-block: 0;
+  pointer-events: auto;
+}
+.milestone-hit,
+.guide-label:not(.today-label) button:enabled {
+  cursor: grab;
+  touch-action: pan-y pinch-zoom;
+}
+.milestone-hit:active,
+.guide-label:not(.today-label) button:enabled:active {
+  cursor: grabbing;
 }
 .guides > span {
   position: absolute;
@@ -675,6 +712,7 @@
   font-weight: 600;
 }
 .chart-table th[scope='rowgroup'] {
+  white-space: nowrap;
   font: 700 16px/1.25 var(--figure-font);
   padding-block: 7px;
   print-color-adjust: exact;
@@ -725,6 +763,40 @@
 }
 .latex-input .cm-line {
   padding-inline: 11px;
+}
+
+.plans .card.plan-examples {
+  margin-top: 14px;
+  padding: 0;
+  overflow: hidden;
+}
+.plan-examples > .spread {
+  gap: 8px;
+  padding: 9px var(--figure-padding);
+}
+.plan-examples h2 {
+  font-size: 15px;
+}
+.plan-examples > .spread button {
+  padding: 5px 9px;
+  min-height: 30px;
+  font-size: 12px;
+}
+.plan-examples .timeline-nav {
+  padding-top: 0;
+}
+.plan-examples .viz-root {
+  --row-height: 25px;
+}
+.plan-examples .timeline-scroll {
+  font-size: 15px;
+}
+.plan-examples .timeline {
+  --pitch: 24px;
+  padding-block: 8px 12px;
+}
+.plan-examples .chart-table :is(th, td) {
+  padding-block: 5px;
 }
 
 .inline-history {

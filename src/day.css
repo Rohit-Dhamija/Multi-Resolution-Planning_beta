@@ -1,7 +1,11 @@
-.daily-grid {
+.daily-grid,
+.day-heading {
   display: grid;
   grid-template-columns: minmax(0, 1.04fr) minmax(0, 1fr);
   gap: var(--gap);
+  align-items: center;
+}
+.daily-grid {
   align-items: start;
 }
 .daily-column {
@@ -9,10 +13,8 @@
   gap: var(--gap);
   min-width: 0;
 }
-@media screen and (min-width: 841px) {
-  .daily-grid > .matrix {
-    grid-area: 1 / 1;
-  }
+.matrix:has(> header [aria-expanded='false']) .section-title {
+  margin-bottom: 0;
 }
 .daily-grid .plan-card,
 .daily-grid .matrix,
@@ -46,22 +48,21 @@
   animation: change-day 1.6s ease both;
 }
 .day-transition > div {
-  background: var(--paper);
-  color: var(--ink);
+  background: var(--carry-red);
+  color: white;
   box-shadow: 0 16px 60px #061f2033;
   border-radius: 18px;
   padding: 28px clamp(20px, 5vw, 54px);
   text-align: center;
 }
 .day-transition span {
-  color: var(--green);
-  font-size: 15px;
-  font-weight: 560;
+  font-size: clamp(18px, 1.6vw, 24px);
+  font-weight: 600;
 }
 .day-transition strong {
   display: block;
   margin-top: 6px;
-  font-size: clamp(21px, 3vw, 34px);
+  font-size: clamp(26px, 3.6vw, 48px);
   letter-spacing: -0.035em;
   text-wrap: balance;
 }
@@ -116,7 +117,6 @@ button.disclosure:not(:disabled):hover {
   display: none;
 }
 .plan-body {
-  min-height: 235px;
   display: grid;
 }
 .block-list {
@@ -176,31 +176,16 @@ button.disclosure:not(:disabled):hover {
   align-items: center;
   justify-content: center;
   gap: 5px;
-  min-height: 173px;
-  padding: 12px 10px 4px;
-}
-.empty-day > svg.lucide {
-  width: 30px;
-  height: 30px;
-  stroke-width: 1.4;
-  color: #558c7d;
-  margin-bottom: 5px;
+  padding: 0 10px 8px;
 }
 .empty-day strong {
   font-size: 14px;
   font-weight: 580;
 }
-.empty-day p {
-  font-size: 12px;
-  max-width: 265px;
-}
 .task-list {
   display: flex;
   flex-direction: column;
   min-width: 0;
-}
-.plan-body > .block-list > .task-list:not(:empty) {
-  padding: 8px 0 14px;
 }
 .task {
   min-width: 0;
@@ -219,6 +204,25 @@ button.disclosure:not(:disabled):hover {
 .task-line:hover,
 .task-line:focus-within {
   background: #264f4209;
+}
+.task-line button.task-label[aria-pressed='false'] {
+  cursor: pointer;
+}
+@media screen {
+  .daily-grid .task > .task-line.selected {
+    background: var(--selected);
+    border-radius: 5px 5px 0 0;
+  }
+  .task-shortcuts {
+    display: block;
+    background: var(--selected);
+    color: var(--green);
+    border-radius: 0 0 5px 5px;
+    padding: 3px 8px 6px;
+    font-size: 11px;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
+  }
 }
 .grip {
   display: grid;
@@ -369,22 +373,10 @@ button.disclosure:not(:disabled):hover {
 }
 button.meal-slot {
   justify-content: start;
-  text-align: left;
-  white-space: normal;
-  overflow-wrap: anywhere;
-  gap: 10px;
-  min-height: clamp(54px, 7vh, 78px);
-  padding: 8px;
+  min-height: 42px;
+  padding: 6px 8px;
   border-color: transparent;
   background: transparent;
-  font-size: 12.5px;
-  color: var(--muted);
-  font-weight: 500;
-}
-.meal-slot::after {
-  content: '';
-  flex: 1;
-  border-top: 1px dashed var(--line);
 }
 .meal-slot > * {
   pointer-events: none;
@@ -398,9 +390,6 @@ button.meal-slot {
   background: var(--selected);
   color: var(--green);
 }
-.task:not(.meal-anchor) + .meal-slot {
-  min-height: 42px;
-}
 button.meal-slot:is(:hover, :focus-visible, .drop-ready) {
   background: var(--hover);
   color: var(--green);
@@ -409,12 +398,6 @@ button.meal-slot:is(:hover, :focus-visible, .drop-ready) {
 button.meal-slot.drop-ready {
   outline-color: var(--green);
   background: var(--selected);
-}
-.meal-slot.drop-ready::after {
-  border-color: var(--green);
-}
-.meal-hint {
-  padding: 0 8px 6px;
 }
 .block-note > .task-line > .task-label {
   color: var(--muted);
@@ -455,6 +438,9 @@ button.meal-slot.drop-ready {
 .quadrant .quick .icon {
   width: 24px;
   height: 26px;
+}
+.task-details .quick {
+  min-height: 32px;
 }
 .task-details .quick input:not([type='checkbox']) {
   font-size: 12px;
@@ -824,9 +810,6 @@ button.focus-log:hover:not(:disabled) {
   .daily-grid .card {
     padding: 15px;
   }
-  .daily-grid {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  }
   .quadrant h3 {
     font-size: 12.5px;
   }
@@ -845,11 +828,12 @@ button.focus-log:hover:not(:disabled) {
   .task-line .item-tools .icon {
     width: 20px;
   }
-  .daily-grid {
-    grid-template-columns: minmax(0, 1.06fr) minmax(0, 1fr);
-  }
 }
 @media (max-width: 840px) {
+  .day-heading {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
   .daily-grid,
   .daily-column {
     display: contents;
@@ -857,23 +841,17 @@ button.focus-log:hover:not(:disabled) {
   .plan-card {
     order: 1;
   }
-  .day-canvas .pomodoro {
+  .reflection {
     order: 2;
   }
-  .matrix {
+  .day-canvas .pomodoro {
     order: 3;
   }
-  .reflection {
+  .matrix {
     order: 4;
   }
   .daily-column > .recent-days {
     order: 5;
-  }
-  .plan-body {
-    min-height: 160px;
-  }
-  .empty-day {
-    min-height: 120px;
   }
   .quadrant > .block-list {
     min-height: 122px;

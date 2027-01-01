@@ -3,6 +3,8 @@ import {
   actionable,
   allBlocks,
   isMatrix,
+  journalDay,
+  makeBlock,
   makeTask,
   preserveParentEntry,
   uid,
@@ -75,7 +77,24 @@ export function remove(w: Workspace, id: string) {
       w.tasks.findIndex((t) => t.id === id),
       1,
     )
+  return p
 }
+export function deleteBlock(w: Workspace, id: string) {
+  const removed = remove(w, id)
+  // A date deliberately cleared by the user is not a new day.
+  if (removed && !isMatrix(removed.place) && !w.tasks.some((t) => t.place === removed.place))
+    journalDay(w, removed.place)
+}
+
+// Use the rendered siblings: a filtered-out matrix task is never an indent target.
+export function indentParent(siblings: Block[], index: number) {
+  for (let i = index - 1; i >= 0; i--) {
+    const candidate = siblings[i]
+    if (candidate.meal) break
+    if (actionable(candidate) && !candidate.moved) return candidate.id
+  }
+}
+
 function destination(w: Workspace, to: Target) {
   if (!isMatrix(to.place) && !validDay(to.place)) throw Error('Choose a valid date or quadrant.')
   if (!to.parent) return
@@ -100,6 +119,21 @@ export function insert(w: Workspace, item: Block, to: Target) {
     const index = w.tasks.findIndex((t) => t.id === before && t.place === to.place)
     w.tasks.splice(index < 0 ? w.tasks.length : index, 0, { ...item, place: to.place })
   }
+}
+
+// Unlike rollover, a duplicate includes completed steps but starts with no history or time entries.
+export function duplicateTask(w: Workspace, id: string) {
+  const p = locate(w, id)
+  if (!p || p.historical || !actionable(p.item)) return
+  function copy(item: Block): Block {
+    const fresh = makeBlock(item.title, item.kind)
+    fresh.note = item.note
+    fresh.steps = item.steps.filter((step) => !step.moved).map(copy)
+    return fresh
+  }
+  const task = copy(p.item)
+  insert(w, task, originalPosition(p))
+  return task.id
 }
 
 // A continuation is fresh work, not a second copy of the original date's time log.

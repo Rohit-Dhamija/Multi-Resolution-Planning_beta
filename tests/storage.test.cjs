@@ -40,17 +40,20 @@ test('a valid primary still includes the previous raw workspace; duplicate saves
   assert.deepEqual(store.load(), { path: file, data: third, recovery: second })
 })
 
-for (const [version, restore] of [
+for (const [version, restore, target = 4] of [
   [1, false],
   [2, false],
   [3, false],
   [4, true],
   [3, true],
   [2, true],
+  [4, false, 5],
+  [4, true, 5],
+  [5, true, 5],
 ]) {
   const reason = restore ? 'restore' : 'upgrade'
   const current = `{\r\n  "version": ${version}, "note": "café"\r\n}\r\n`
-  const next = '{"version":4,"note":"replacement"}'
+  const next = `{"version":${target},"note":"replacement"}`
   const prefix = `workspace.before-${reason}-`
 
   function existingProfile(t) {
@@ -62,13 +65,14 @@ for (const [version, restore] of [
     return profile
   }
 
-  test(`${reason} from v${version} retains the exact current bytes across later autosaves`, (t) => {
+  test(`${reason} from v${version} to v${target} retains the exact current bytes across later autosaves`, (t) => {
     const { directory, file, backup, store } = existingProfile(t)
     assert.equal(store.save(next, false, restore), null)
     assert.deepEqual(fs.readFileSync(backup), Buffer.from(current))
     assert.equal(fs.readFileSync(file, 'utf8'), next)
     assert.equal(store.save(next), null)
-    assert.equal(store.save('{"version":4,"note":"later"}'), null)
+    assert.equal(createStorage(directory).load().data, next)
+    assert.equal(store.save(`{"version":${target},"note":"later"}`), null)
     assert.equal(fs.readFileSync(backup, 'utf8'), next)
     const retained = fs.readdirSync(directory).filter((name) => name.startsWith('workspace.before-'))
     assert.equal(retained.length, 1)
@@ -76,7 +80,7 @@ for (const [version, restore] of [
     assert.deepEqual(fs.readFileSync(path.join(directory, retained[0])), Buffer.from(current))
   })
 
-  test(`${reason} from v${version} stops before rotation if the retained copy cannot be saved`, (t) => {
+  test(`${reason} from v${version} to v${target} stops before rotation if the retained copy cannot be saved`, (t) => {
     const { directory, file, store } = existingProfile(t)
     const rename = fs.renameSync
     t.mock.method(fs, 'renameSync', (from, to) => {
@@ -104,14 +108,14 @@ test('reject invalid saves without modifying either copy', (t) => {
     '{"version":"1"}',
     '{"version":0}',
     '{"version":3.5}',
-    '{"version":5}',
+    '{"version":6}',
   ]) {
     assert.equal(typeof store.save(invalid), 'string')
     assert.deepEqual(store.load(), { path: file, data: second, recovery: first })
   }
 })
 
-for (const version of [4, 5]) {
+for (const version of [4, 5, 6]) {
   test(`v${version} cannot be downgraded by save, restore or recovery`, (t) => {
     const { directory, file, backup, store } = fixture(t)
     const current = `{"version":${version}}`
@@ -120,8 +124,8 @@ for (const version of [4, 5]) {
     fs.writeFileSync(file, current)
     fs.writeFileSync(backup, older)
     const loaded = store.load()
-    assert.equal(loaded.data, version === 4 ? current : null)
-    assert.equal(!!loaded.error, version > 4)
+    assert.equal(loaded.data, version <= 5 ? current : null)
+    assert.equal(!!loaded.error, version > 5)
     assert.equal(loaded.recovery, older)
     assert.match(store.save(older), /downgrade/)
     assert.match(store.save(older, false, true), /downgrade/)

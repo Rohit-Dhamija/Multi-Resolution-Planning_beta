@@ -9,6 +9,9 @@ export type Bar = {
 }
 
 export const milestoneColors: readonly string[] = ['black', 'blue', 'green', 'red', 'magenta', 'teal']
+// Use a standard xcolor name for the slate line so standalone charts need no custom color definitions.
+export const defaultSeparatorColor = 'darkgray'
+export const separatorColors: readonly string[] = [defaultSeparatorColor, ...milestoneColors]
 
 export type Rule = {
   label: string
@@ -39,7 +42,7 @@ export type Chart = {
 type Span = { from: number; to: number }
 type Option = { field: Span; key: string; value: Span }
 type Options = { after: number; brackets?: Span; fields: Option[] }
-type BarSite = Span & { options: Options; label: Span; start: Span; end: Span; row: number }
+type BarSite = Span & { options: Options; fill?: Span; label: Span; start: Span; end: Span; row: number }
 type RuleSite = Span & { options: Options; draw?: Span; label: Span; slot: Span }
 type Sites = {
   source: string
@@ -159,16 +162,24 @@ function option(opts: Options, key: string): Span | undefined {
 }
 
 // Project literal TikZ settings only. Never expose arbitrary option values as CSS.
-type Paint = { draw?: string; localDraw?: Span; fill?: string; thickness?: string; style?: string }
+type Paint = {
+  draw?: string
+  localDraw?: Span
+  fill?: string
+  localFill?: Span
+  thickness?: string
+  style?: string
+}
 function paint(s: string, opts: Options, name: string, inherited?: Paint): Paint {
-  // A local color edit must never modify a chart-wide style shared by other rules.
-  let result: Paint = { ...inherited, localDraw: undefined }
+  // A local color edit must never modify a chart-wide style shared by other elements.
+  let result: Paint = { ...inherited, localDraw: undefined, localFill: undefined }
   function read({ key, value }: Option) {
     if (key === 'draw' || key === 'fill') {
       const color = slice(s, value)
       const literal = key === 'fill' ? /^[a-zA-Z]+(?:!(?:100|[1-9]?\d))?$/ : /^[a-zA-Z]+$/
       result[key] = literal.test(color) ? color : undefined
       if (key === 'draw') result.localDraw = milestoneColors.includes(color) ? value : undefined
+      else result.localFill = result.fill ? value : undefined
     } else if (/^(?:(?:ultra |very )?(?:thin|thick)|semithick)$/.test(key)) result.thickness = key
     else if (/^(solid|dashed|dotted)$/.test(key)) result.style = key
   }
@@ -543,6 +554,7 @@ export function parseTex(source: string): Chart {
         from,
         to: pos,
         options,
+        fill: band?.localFill,
         label: inside(labelArg),
         start: unbrace(s, valueArg),
         end: unbrace(s, endArg),
@@ -788,6 +800,15 @@ function appendRow(chart: Chart, command: string): string {
   return apply(sites, edits)
 }
 
+export function duplicateBar(chart: Chart, bar: Bar): string {
+  const row = chart.rows[barSite(sitesFor(chart), bar).row]
+  if (bar.separator) throw Error('Choose an activity to duplicate, not a divider.')
+  // Use the full row for an unnamed continuation, even when the named bar is off screen.
+  // Rebuild from editable values so TeX identifiers and references stay unique.
+  const label = bar.label || row.find((b) => !b.separator && b.label)?.label || ''
+  return addBar(chart, label, bar.start, bar.end, undefined, bar.progress)
+}
+
 export function addBar(
   chart: Chart,
   label: string,
@@ -807,11 +828,24 @@ export function addBar(
   return apply(sites, [insert(last.to, ' ' + command)])
 }
 
-export function addSeparator(chart: Chart): string {
+function separatorFill(color: string) {
+  if (!separatorColors.includes(color)) throw Error('Choose a supported divider color.')
+  return color
+}
+
+export function addSeparator(chart: Chart, color = defaultSeparatorColor): string {
   return appendRow(
     chart,
-    `\\ganttbar[progress=none,bar height=0.05,bar top shift=0.475,bar/.append style={fill=gray!20,draw=none}]{}{${chart.first}}{${chart.last}}`,
+    `\\ganttbar[progress=none,bar height=0.05,bar top shift=0.475,bar/.append style={fill=${separatorFill(color)},draw=none}]{}{${chart.first}}{${chart.last}}`,
   )
+}
+
+export function updateSeparator(chart: Chart, bar: Bar, color: string): string {
+  const sites = sitesFor(chart)
+  const { fill } = barSite(sites, bar)
+  if (!bar.separator || !fill) throw Error('Choose a divider to change its color.')
+  if (color === bar.fill) return chart.source
+  return apply(sites, [{ ...fill, text: separatorFill(color) }])
 }
 
 type LineStyle = 'vrule' | 'today rule'

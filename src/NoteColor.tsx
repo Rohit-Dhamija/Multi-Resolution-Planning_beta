@@ -4,9 +4,8 @@ import { journalDay, noteColors } from './workspace.ts'
 import { usePlanner } from './ui.tsx'
 import './noteColor.css'
 
-export function NoteColor({ date }: { date: string }) {
+export function NoteColor({ date, current }: { date: string; current: string }) {
   const { data, edit } = usePlanner()
-  const current = data.days[date]?.noteColor ?? ''
   return (
     <label className={`note-color note-ink ${current}`} title="Daily Note color">
       <Palette />
@@ -23,7 +22,7 @@ export function NoteColor({ date }: { date: string }) {
           })
         }}
       >
-        <option value="">Default</option>
+        {data.days[date]?.note && <option value="">Default</option>}
         {noteColors.map((color) => (
           <option key={color} value={color}>
             {color[0].toUpperCase() + color.slice(1)}

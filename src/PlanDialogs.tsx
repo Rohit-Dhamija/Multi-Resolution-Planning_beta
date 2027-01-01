@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { CalendarDays, Minus, Trash2 } from 'lucide-react'
+import { CalendarDays, Copy, Trash2 } from 'lucide-react'
 import { dateLabel, iso, monthGap, validDay } from './calendar.ts'
 import {
   extendMonths,
@@ -14,19 +14,23 @@ import {
 import {
   addBar,
   addRule,
+  addSeparator,
+  defaultSeparatorColor,
   milestoneColors,
   parseTex,
   removeRule,
+  separatorColors,
   setToday,
   updateBar,
   updateRule,
+  updateSeparator,
   type Bar,
   type Chart,
   type Rule,
 } from './tex.ts'
 import { makePlan, snapshotOf, type Plan, type PlanGroup } from './workspace.ts'
 import { GroupPicker } from './GroupPicker.tsx'
-import { defaultProjectGroup, visionNames, type GroupChoice } from './groups.ts'
+import { activitySuggestions, defaultProjectGroup, type GroupChoice } from './groups.ts'
 import { message } from './portable.ts'
 import { Confirm, ErrorLine, LabeledDate, Modal, Submit, usePlanner, type Close } from './ui.tsx'
 
@@ -72,12 +76,7 @@ export function NewPlan({
     </Modal>
   )
 }
-export function PlanSettings({
-  plan,
-  editToday,
-  addDivider,
-  close,
-}: { plan: Plan; editToday?: () => void; addDivider?: () => void } & Close) {
+export function PlanSettings({ plan, editToday, close }: { plan: Plan; editToday?: () => void } & Close) {
   const { now, clock, edit, data, navigate } = usePlanner()
   const [name, setName] = useState(plan.name)
   const [confirm, setConfirm] = useState(false)
@@ -127,14 +126,6 @@ export function PlanSettings({
                 : 'Set the color and automatic tracking.'}
           </small>
         </div>
-        {addDivider && (
-          <div className="today-setting">
-            <button type="button" onClick={addDivider} disabled={name !== plan.name}>
-              <Minus /> Add divider
-            </button>
-            <small>Add a thin line at the end of the ungrouped rows. Use the row arrows to move it.</small>
-          </div>
-        )}
         {!next && <p className="hint">Keep at least one active plan in this tab.</p>}
         {plan.draft !== undefined && (
           <p className="hint">Apply or discard the LaTeX draft before archiving.</p>
@@ -156,6 +147,54 @@ export function PlanSettings({
     </Modal>
   )
 }
+
+export function DividerEditor({
+  chart,
+  bar,
+  commit,
+  close,
+}: Close & { chart: Chart; bar?: Bar; commit: (source: string) => void }) {
+  const initialColor = bar?.fill ?? defaultSeparatorColor
+  const [color, setColor] = useState(initialColor)
+  const [error, setError] = useState('')
+  function save(e: FormEvent) {
+    e.preventDefault()
+    try {
+      const source = bar ? updateSeparator(chart, bar, color) : addSeparator(chart, color)
+      if (source !== chart.source) commit(source)
+      close()
+    } catch (err) {
+      setError(message(err))
+    }
+  }
+  return (
+    <Modal title={bar ? 'Edit divider' : 'Add divider'} close={close}>
+      <form onSubmit={save}>
+        <label>
+          Divider color
+          <select data-first value={color} onChange={(e) => setColor(e.target.value)}>
+            {!separatorColors.includes(initialColor) && (
+              <option value={initialColor}>Keep existing color ({initialColor})</option>
+            )}
+            {separatorColors.map((ink) => (
+              <option key={ink} value={ink}>
+                {ink === defaultSeparatorColor ? 'Slate' : ink[0].toUpperCase() + ink.slice(1)}
+              </option>
+            ))}
+          </select>
+        </label>
+        {!bar && (
+          <p className="hint">
+            Adds a thin line after the ungrouped rows. Use the row arrows in Timeline to move it.
+          </p>
+        )}
+        <ErrorLine error={error} />
+        <Submit label={bar ? 'Save changes' : 'Add divider'} close={close} />
+      </form>
+    </Modal>
+  )
+}
+
 export function SaveSnapshot({ plan, close }: { plan: Plan } & Close) {
   const { now, clock, edit, notify } = usePlanner()
   const [note, setNote] = useState('')
@@ -198,6 +237,7 @@ export function IntervalEditor({
   groups = [],
   groupId,
   commit,
+  duplicate,
   remove,
 }: Close & {
   change: Change
@@ -208,6 +248,7 @@ export function IntervalEditor({
   groups?: PlanGroup[]
   groupId?: string
   commit: (source: string, followToday?: boolean, group?: GroupChoice) => void
+  duplicate: (b: Bar) => void
   remove: (b: Bar) => void
 }) {
   const { now, clock, data } = usePlanner()
@@ -260,22 +301,29 @@ export function IntervalEditor({
   const initialColor = todayLine || rule ? (ink && milestoneColors.includes(ink) ? ink : '') : 'black'
   const [color, setColor] = useState(initialColor)
   const canGroup = change.kind === 'bar' && !extra && !b?.separator
-  const [goals] = useState(() => (canGroup && layer === 'projects' ? visionNames(data) : []))
+  const [goals] = useState(() =>
+    canGroup && layer === 'projects' ? activitySuggestions(data.plans, 'vision') : [],
+  )
   const [group, setGroup] = useState<GroupChoice>(
     () => groupId ?? (!b && layer === 'projects' ? defaultProjectGroup(groups, goals) : ''),
   )
   const [error, setError] = useState('')
   const [confirm, setConfirm] = useState(false)
-  function tryPatch(patch: () => string, follow?: boolean) {
+  function apply(action: () => void) {
     try {
-      const membership = canGroup && (!b || group !== (groupId ?? '')) ? group : undefined
-      const source = patch()
-      if (!todayLine || source !== chart.source || follow !== undefined) commit(source, follow, membership)
+      action()
       close()
     } catch (e) {
       setConfirm(false)
       setError(message(e))
     }
+  }
+  function tryPatch(patch: () => string, follow?: boolean) {
+    apply(() => {
+      const membership = canGroup && (!b || group !== (groupId ?? '')) ? group : undefined
+      const source = patch()
+      if (!todayLine || source !== chart.source || follow !== undefined) commit(source, follow, membership)
+    })
   }
   function save(e: FormEvent) {
     e.preventDefault()
@@ -492,14 +540,27 @@ export function IntervalEditor({
           disabled={newActivity && !label.trim()}
           extra={
             item ? (
-              <button
-                type="button"
-                className="link delete"
-                onClick={() => (b ? remove(b) : setConfirm(true))}
-              >
-                <Trash2 />
-                Delete
-              </button>
+              <>
+                <button
+                  type="button"
+                  className="link delete"
+                  onClick={() => (b ? remove(b) : setConfirm(true))}
+                >
+                  <Trash2 />
+                  Delete
+                </button>
+                {b && !b.separator && (
+                  <button
+                    type="button"
+                    className="link"
+                    title="Copy the saved interval to a new row"
+                    onClick={() => apply(() => duplicate(b))}
+                  >
+                    <Copy />
+                    Duplicate
+                  </button>
+                )}
+              </>
             ) : fixed ? (
               <button
                 type="button"

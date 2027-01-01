@@ -39,6 +39,124 @@ const addOtherHours = async (hours) => {
   await field('Other deep work hours', dialog).fill(hours)
   await click('Done', dialog)
 }
+async function guidedGroups() {
+  const key = 'multi-resolution-planning.workspace'
+  const preview = page.locator('.plan-examples')
+  const entry = dialog.locator('input[name=entry]')
+  const goalName = 'Explore the islands and document the plants of the entire archipelago'
+  const fresh = async () => {
+    await store() // Flush the outgoing profile before clearing this isolated test origin.
+    await page.evaluate(() => localStorage.clear())
+    await page.reload()
+    await button('Long-term Goal', dialog).waitFor()
+  }
+  await page.setViewportSize({ width: 1280, height: 780 })
+  await fresh()
+  await click('Restore backup', dialog)
+  await dialog.getByRole('heading', { name: 'Backup & restore' }).waitFor()
+  await click('Done', dialog)
+  assert.equal(await preview.count(), 0)
+  await fresh()
+  await click('Long-term Goal', dialog)
+  await dialog.locator('input[name=goal]').fill(goalName)
+  await entry.fill('Map local beaches')
+  await click('Rose', dialog)
+  await click('Next', dialog)
+  await entry.fill('Walk the coast')
+  assert.equal(await dialog.locator('.group-selection option:checked').innerText(), 'Map local beaches')
+  await click('Next', dialog)
+  await entry.fill('Check the tides')
+  const select = dialog.locator('.group-selection select')
+  assert.equal(await select.inputValue(), '')
+  await select.selectOption({ label: 'Walk the coast' })
+  await click('Back', dialog)
+  await entry.fill('Walk the shore')
+  await click('Next', dialog)
+  assert.equal(await select.locator('option:checked').innerText(), 'Walk the shore')
+  await click('Save so far', dialog)
+  await click('Skip tour')
+  await click('Keep light mode')
+  const user = await store()
+  assert.equal(user.version, 4)
+  assert.deepEqual(
+    user.plans.map((p) => p.groups.map((g) => [g.name, g.color, g.rows])),
+    [goalName, 'Map local beaches', 'Walk the shore', 'Walk the shore'].map((name) => [[name, 'rose', [0]]]),
+  )
+  assert.ok(!user.plans[0].source.includes(goalName))
+  assert.doesNotMatch(JSON.stringify(user), /Your Favorite Sport|Get a Job|First match/)
+  const toggle = chart.locator('.group-toggle')
+  assert.equal(await toggle.textContent(), goalName)
+  const title = toggle.locator('span')
+  assert.equal(await style(title, 'whiteSpace'), 'nowrap')
+  assert.ok(await title.evaluate((el) => el.scrollWidth > el.clientWidth))
+  await toggle.focus()
+  assert.equal(await chart.getByRole('tooltip').textContent(), goalName)
+  await page.keyboard.press('Escape')
+  await click('Switch to dark charts')
+  for (const [tab, first, second] of [
+    ['Long-term vision', 'Example Goal (Your Favorite Sport)', 'Example Goal (Get a Job)'],
+    ['Short-term projects', 'Improve technique', 'Skill development'],
+    ['Monthly plan', 'Practise the fundamentals', 'Build a portfolio'],
+  ]) {
+    await click(tab, page.locator('.tabs'))
+    assert.deepEqual(await preview.locator('.group-toggle').allTextContents(), [first, second])
+    assert.equal(await preview.locator('.mark').count(), 6)
+    assert.equal(await preview.locator('.milestone-line').count(), tab === 'Short-term projects' ? 1 : 0)
+    assert.equal(await preview.locator('.milestone-hit, .guide-label button:enabled').count(), 0)
+    await preview.screenshot({ path: `build/v4/example-${tab.split(' ')[0]}.png` })
+  }
+  await click('Table', chart)
+  assert.equal(await preview.locator('th[scope=rowgroup]').count(), 2)
+  await page.emulateMedia({ media: 'print' })
+  assert.equal(await preview.isVisible(), false)
+  await page.emulateMedia({ media: 'screen' })
+  await click('Timeline', chart)
+  const before = await store()
+  await click('Dismiss examples', preview)
+  await click('Long-term vision')
+  assert.equal(await preview.count(), 0)
+  assert.deepEqual(await store(), before)
+  const custom = async () => {
+    await click(`Edit group ${goalName}`, chart)
+    assert.equal(await dialog.locator('.group-colors button').count(), 5)
+    // Exercise the native input's change event without driving an OS color dialog.
+    await dialog.locator('input[type=color]').evaluate((el) => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, '#49a2bc')
+      el.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await dialog.getByText(/Version 1.0.0 won’t open/).waitFor()
+  }
+  await custom()
+  await click('Cancel', dialog)
+  assert.deepEqual(await store(), before)
+  await custom()
+  await click('Save group', dialog)
+  const after = await store()
+  assert.equal(after.version, 5)
+  assert.equal(after.plans[0].groups[0].color, '#49a2bc')
+  assert.equal(after.plans[1].groups[0].color, 'rose')
+  assert.deepEqual(
+    await page.evaluate((k) => JSON.parse(localStorage.getItem(k + '.before-upgrade.5')), key),
+    before,
+  )
+  await page.reload()
+  await chart.locator('.group-toggle').waitFor()
+  assert.equal(await preview.count(), 0)
+  assert.equal(
+    await chart.locator('.group-row').evaluate((el) => el.style.getPropertyValue('--group-accent')),
+    '#49a2bc',
+  )
+  await click('New vision')
+  await dialog.locator('input[name=goal]').fill('Second goal')
+  await click('Save so far', dialog)
+  const reopened = await store()
+  assert.equal(reopened.plans[0].groups[1].name, 'Second goal')
+  assert.deepEqual(reopened.plans[0].groups[1].rows, [])
+  assert.equal(await preview.count(), 0)
+  console.log(
+    'PASS: fresh setup, temporary examples, inherited groups, single-line labels, portable color upgrade and restart',
+  )
+}
 async function windowsSetup() {
   // Browser-only stand-in: neither a login setting nor a real desktop profile is touched.
   await page.addInitScript(() => {
@@ -165,8 +283,8 @@ try {
   assert.ok(initial.reviews.every((r) => r.time === '15:00'))
   assert.equal(await page.locator('.tabs button').count(), 4)
   for (const [step, next, action, years] of [
-    ['vision', 'Short-term projects', 'New vision', 5],
-    ['projects', 'Monthly plan', 'New project', 2],
+    ['vision', 'Short-term projects', 'New vision', 3],
+    ['projects', 'Monthly plan', 'New project', 1],
     ['monthly', 'Day plan', 'New task', 0],
   ]) {
     await page.locator(`[data-tour=${step}]`).waitFor()
@@ -174,14 +292,11 @@ try {
     assert.equal(await page.locator('.tabs [aria-current]').getAttribute('data-page'), step)
     assert.ok(await button(action, page.locator('.page-heading')).isVisible())
     assert.equal(await chart.locator('.mark').count(), 1)
-    assert.equal(
-      await chart
-        .locator('.toolbar')
-        .getByText(/Divider|Marker/)
-        .count(),
-      0,
-    )
+    assert.ok(await button('Add divider', chart).isVisible())
+    assert.equal(await button('New group', page.locator('.page-heading')).count(), step === 'monthly' ? 1 : 0)
     if (years) {
+      assert.equal(await chart.locator('.slots:visible').count(), 2)
+      assert.equal(await chart.locator('.today-label').count(), 0)
       assert.equal(await chart.locator('.slots').first().locator('span').count(), years)
       assert.ok(await chart.locator('.timeline-scroll').evaluate((el) => el.scrollWidth === el.clientWidth))
     }
@@ -196,6 +311,17 @@ try {
   assert.equal(await button('Daily journal').count(), 0)
   assert.equal(await button('Last 30 days').getAttribute('aria-expanded'), 'false')
   assert.equal(await plan.locator('.meal-slot').count(), 3)
+  assert.ok(await button('Expand Eisenhower matrix').isVisible())
+  assert.equal(
+    await plan
+      .locator('.meal-slot')
+      .allTextContents()
+      .then((a) => a.join('').trim()),
+    '',
+  )
+  assert.equal(await plan.locator('.quick').count(), 0)
+  assert.ok(await page.locator('.recent-days .focus-history-link').isVisible())
+  assert.ok(await page.locator('.reflection .focus-log').isVisible())
   await shot('day-tour')
   await click('Try the matrix', tour)
   const input = field('Add to Important & urgent')
@@ -213,6 +339,7 @@ try {
   assert.equal(await style(button('Plan tomorrow'), 'outlineStyle'), 'solid')
   await shot('carry')
   await click('Finish tour', tour)
+  await button('Expand Eisenhower matrix').waitFor()
   assert.equal(await dialog.count(), 0)
   assert.equal(await page.locator('.planner-intro').count(), 0)
   await click('Switch to dark mode')
@@ -245,6 +372,7 @@ try {
   await click('Close', dialog)
   assert.equal(await note.getAttribute('placeholder'), 'Summarize your day in one or two words')
   await note.fill('Good company')
+  assert.equal(await color.inputValue(), 'red')
   await color.selectOption('violet')
   const violet = await style(note, 'color')
   assert.equal(violet, 'rgb(217, 181, 255)')
@@ -332,9 +460,9 @@ try {
   assert.match(await hints.innerText(), /left or right/)
   await chart.getByRole('button', { name: /Reset zoom/ }).click()
   await hints.getByText('Shift', { exact: true }).waitFor({ state: 'hidden' })
-  await click('Plan settings')
+  await click('Add divider', chart)
   await click('Add divider', dialog)
-  await click('New vision')
+  await click('Add activity', chart)
   assert.equal(await field('Group', dialog).inputValue(), '')
   assert.equal(await field('Start', dialog).inputValue(), '1')
   assert.equal(await field('End', dialog).inputValue(), '12')
@@ -350,6 +478,13 @@ try {
   await click('Table', chart)
   const divider = chart.getByRole('row').filter({ hasText: 'Divider' })
   assert.deepEqual((await divider.locator('td').allTextContents()).slice(1, 5), ['Divider', '—', '—', '—'])
+  const slateSource = (await store()).plans[0].source
+  await click('Edit divider', divider)
+  await dialog.getByRole('combobox', { name: 'Divider color' }).selectOption('teal')
+  await click('Save changes', dialog)
+  assert.match((await store()).plans[0].source, /fill=teal/)
+  await page.keyboard.press('ControlOrMeta+z')
+  assert.equal((await store()).plans[0].source, slateSource)
   await click('Delete divider', divider)
   await click('Delete', dialog)
   assert.equal(await divider.count(), 0)
@@ -413,6 +548,8 @@ try {
   console.log(
     'PASS: independently saved chart paper, fine divider, snapshots, layer-aware reminders and narrow layouts',
   )
+  await clock('12:00')
+  await guidedGroups()
   await windowsSetup()
   assert.deepEqual(errors, [])
 } catch (err) {

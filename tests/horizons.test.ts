@@ -242,7 +242,7 @@ test('new calendars use blue TODAY, gray activities and reversible light blue pr
     assert.equal(added.rows[1][0].progress, 0)
     assert.equal(added.rows[1][0].fill, 'blue!20')
     const divided = parseTex(addSeparator(added))
-    assert.equal(divided.rows[2][0].fill, 'gray!20')
+    assert.equal(divided.rows[2][0].fill, 'darkgray')
     assert.equal(divided.rows[2][0].separator, true)
     assert.deepEqual(divided.warnings, [])
   }

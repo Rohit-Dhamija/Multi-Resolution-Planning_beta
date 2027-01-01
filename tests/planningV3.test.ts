@@ -7,8 +7,9 @@ import {
   assignRow,
   defaultProjectGroup,
   groupActivity,
-  visionNames,
-  withPendingGoal,
+  activitySuggestions,
+  suggestedGroup,
+  withPendingActivity,
   putGroup,
   reconcileRows,
   removeRowIndex,
@@ -59,9 +60,11 @@ test('project group suggestions come from applied, named vision activities, not 
   const draft = addBar(parseTex(first.source), 'Only a draft', 1, 1)
   w.snapshots.push(snapshotOf({ ...first, source: draft }, '', today))
   first.draft = draft
-  assert.deepEqual(visionNames(w), ['Career & skills'])
-  assert.deepEqual(withPendingGoal(visionNames(w), 'New direction'), ['New direction', 'Career & skills'])
-  assert.deepEqual(withPendingGoal(visionNames(w), '  Career & Skills '), ['Career & Skills'])
+  const saved = activitySuggestions(w.plans, 'vision')
+  assert.deepEqual(saved, [{ name: 'Career & skills' }])
+  const pending = withPendingActivity(saved, 'New direction', [], '')
+  assert.deepEqual(pending, [{ name: 'New direction' }, ...saved])
+  assert.deepEqual(withPendingActivity(saved, '  Career & Skills ', [], ''), [{ name: 'Career & Skills' }])
   const entry = { name: 'Training', start: '2027-02', end: '2027-05' }
   const project = addGuidedEntry(w, 'projects', entry, today)
   addGuidedEntry(w, 'projects', { ...entry, name: 'Practice' }, today)
@@ -74,11 +77,52 @@ test('project group suggestions come from applied, named vision activities, not 
   const month = addGuidedEntry(w, 'monthly', { name: 'Course', start: today, end: today }, today)
   assert.equal(month.groups, undefined)
   assert.equal(first.groups, undefined)
-  assert.equal(defaultProjectGroup(project.groups!, ['Career & skills', 'New direction']), '')
+  assert.equal(defaultProjectGroup(project.groups!, pending), '')
+  assert.deepEqual(defaultProjectGroup(project.groups!, pending, true), {
+    name: 'New direction',
+    color: 'amber',
+  })
+})
+
+test('matching objectives under different goals retain their source colors, never a live link', () => {
+  const w = blank(today)
+  const entry = { name: 'Practice', start: '2027-01', end: '2027-04' }
+  const plan = addGuidedEntry(w, 'vision', entry, today, { name: 'Music', color: 'rose' })
+  addGuidedEntry(w, 'vision', entry, today, { name: 'Sport', color: 'violet' })
+  const options = activitySuggestions(w.plans, 'vision')
   assert.deepEqual(
-    defaultProjectGroup(project.groups!, ['Career & skills', 'New direction'], 'New direction'),
-    { name: 'New direction', color: 'amber' },
+    options.map((o) => o.parent),
+    ['Music', 'Sport'],
   )
+  const project = addGuidedEntry(
+    w,
+    'projects',
+    { ...entry, name: 'Routine' },
+    today,
+    suggestedGroup([], options[1]),
+  )
+  plan.groups![1].color = 'blue'
+  const group = project.groups![0]
+  assert.equal(group.name, 'Practice')
+  assert.equal(group.color, 'violet')
+  assert.equal(suggestedGroup(project.groups!, options[0]), group.id)
+  const [suggestion] = activitySuggestions(w.plans, 'projects')
+  const monthly = { name: 'Warm up', start: '2027-01-30', end: '2027-02-04' }
+  const february = ensureMonth(w, '2027-02', today)
+  const existing = putGroup(february, undefined, 'Routine', [], 'amber')
+  const choice = suggestedGroup([], suggestion)
+  const jan = addGuidedEntry(w, 'monthly', monthly, today, choice)
+  assert.equal(jan.groups![0].color, 'violet')
+  assert.notEqual(jan.groups![0].id, existing.id)
+  assert.deepEqual(february.groups, [{ ...existing, rows: [0], folded: false }])
+  assert.equal(february.groups![0].color, 'amber')
+  addGuidedEntry(w, 'monthly', monthly, today, jan.groups![0].id)
+  assert.deepEqual(jan.groups![0].rows, [0, 1])
+  assert.deepEqual(february.groups![0].rows, [0, 1])
+  february.draft = 'still editing'
+  const original = structuredClone(w)
+  assert.throws(() => addGuidedEntry(w, 'monthly', monthly, today, jan.groups![0].id), /draft/)
+  assert.deepEqual(w, original)
 })
 
 test('new project groups preserve existing members and keep colors through reorder, backup and snapshots', () => {

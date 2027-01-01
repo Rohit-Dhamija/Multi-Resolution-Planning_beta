@@ -1,21 +1,21 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   CalendarPlus,
   CheckCheck,
   ChevronRight,
   Focus,
   Grid2X2,
-  ListChecks,
   NotebookPen,
   Triangle,
+  Undo2,
 } from 'lucide-react'
 import { longDate, shiftDay, shortDate, validDay } from './calendar.ts'
-import { beginDay, dayFocus, freshDay, hasPendingWork, planNextDay } from './dayPlan.ts'
+import { beginDay, dayFocus, hasPendingWork, planNextDay } from './dayPlan.ts'
 import { journalDay, matrixLabels, quadrants, type Quadrant } from './workspace.ts'
 import { BlockEditor, BlockList, DropZone, HoursInput, type EditorState } from './Blocks.tsx'
 import { RecentDays } from './FocusHistory.tsx'
 import { NoteColor } from './NoteColor.tsx'
-import { Modal, usePlanner, type Close } from './ui.tsx'
+import { IconButton, Modal, usePlanner, type Close } from './ui.tsx'
 
 function FocusLog({ close }: Close) {
   const { date, data, edit } = usePlanner()
@@ -95,9 +95,7 @@ export function useNextDay(announce?: (day: string) => void) {
           : `${shortDate(next)} is open. No additional tasks to copy.`,
       )
     requestAnimationFrame(() =>
-      document
-        .querySelector<HTMLInputElement>('.plan-card input[aria-label="Add a task"]')
-        ?.focus({ preventScroll: true }),
+      document.querySelector<HTMLButtonElement>('.plan-card .meal-slot')?.focus({ preventScroll: true }),
     )
   }
 }
@@ -115,7 +113,6 @@ export function useRollover() {
     const hide = () => setDestination('')
     const timer = setTimeout(hide, 1600)
     window.addEventListener('pointerdown', hide)
-    // Capture avoids dismissing the announcement with the same Ctrl/Cmd+D that opened it.
     window.addEventListener('keydown', hide, true)
     return () => {
       clearTimeout(timer)
@@ -123,25 +120,6 @@ export function useRollover() {
       window.removeEventListener('keydown', hide, true)
     }
   }, [date, destination])
-  useEffect(() => {
-    function shortcut(e: KeyboardEvent) {
-      if (
-        (e.metaKey || e.ctrlKey) &&
-        e.key.toLowerCase() === 'd' &&
-        !e.altKey &&
-        !e.shiftKey &&
-        !document.querySelector('dialog[open], .timer-docked')
-      ) {
-        e.preventDefault()
-        if (!e.repeat) {
-          if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
-          nextDay()
-        }
-      }
-    }
-    document.addEventListener('keydown', shortcut)
-    return () => document.removeEventListener('keydown', shortcut)
-  })
   return {
     nextDay,
     transition: destination && date === destination && (
@@ -155,11 +133,72 @@ export function useRollover() {
   }
 }
 
-export function Daily() {
-  const { data, date, edit } = usePlanner()
+function useMatrixTimeout(active: boolean, setOpen: (open: boolean) => void) {
+  const matrix = useRef<HTMLElement>(null)
+  useEffect(() => {
+    const card = matrix.current
+    if (!active || !card) return
+    let timer: number
+    let dragging = false
+    const reset = () => {
+      window.clearTimeout(timer)
+      if (dragging) return
+      timer = window.setTimeout(
+        () => {
+          // An inline rename commits on blur. The focusout event will restart the timer.
+          if (card.querySelector('.rename-inline:focus')) return
+          if (card.contains(document.activeElement))
+            card.querySelector<HTMLButtonElement>('header .disclosure')?.focus({ preventScroll: true })
+          setOpen(false)
+        },
+        5 * 60 * 1000,
+      )
+    }
+    // A drop can land outside the matrix, and the dragged row can disappear before dragend.
+    function drag(event: Event) {
+      dragging = event.type === 'dragstart'
+      reset()
+    }
+    const activity = [
+      'pointerdown',
+      'pointermove',
+      'click',
+      'keydown',
+      'input',
+      'focusin',
+      'focusout',
+      'wheel',
+      'scroll',
+    ]
+    const dragEvents = ['dragstart', 'drop', 'dragend']
+    for (const type of activity) card.addEventListener(type, reset, true)
+    for (const type of dragEvents) document.addEventListener(type, drag, true)
+    reset()
+    return () => {
+      window.clearTimeout(timer)
+      for (const type of activity) card.removeEventListener(type, reset, true)
+      for (const type of dragEvents) document.removeEventListener(type, drag, true)
+    }
+  }, [active, setOpen])
+  return matrix
+}
+
+export function Daily({
+  tour,
+  matrixOpen,
+  setMatrixOpen,
+  openHistory,
+}: {
+  tour: boolean
+  matrixOpen: boolean
+  setMatrixOpen: (open: boolean) => void
+  openHistory: () => void
+}) {
+  const { data, date, edit, undoDay } = usePlanner()
   const [editor, setEditor] = useState<EditorState | null>(null)
   const [focus, setFocus] = useState(false)
-  const [closed, fold] = useState<Partial<Record<Quadrant | 'day' | 'matrix' | 'notes', boolean>>>({})
+  const matrix = useMatrixTimeout(matrixOpen && !tour && !editor, setMatrixOpen)
+  const [closed, fold] = useState<Partial<Record<Quadrant | 'day' | 'notes', boolean>>>({})
   const [showDone, toggleDone] = useState(false)
   const nextDay = useNextDay()
   const prev = shiftDay(date, -1)
@@ -169,14 +208,20 @@ export function Daily() {
   )
   const done = data.tasks.filter((t) => !hasPendingWork(t) && quadrants.some((q) => q === t.place)).length
   const { total } = dayFocus(data, date)
-  function disclosure(group: keyof typeof closed, title: string, icon?: React.ReactNode) {
+  const day = data.days[date]
+  // Old notes without an explicit color keep their original ink.
+  const ink = day?.noteColor ?? (day?.note ? '' : 'red')
+  function disclosure(group: keyof typeof closed | 'matrix', title: string, icon?: React.ReactNode) {
+    const expanded = group === 'matrix' ? matrixOpen : !closed[group]
     return (
       <button
         type="button"
         className="disclosure"
-        aria-label={`${closed[group] ? 'Expand' : 'Collapse'} ${title}`}
-        aria-expanded={!closed[group]}
-        onClick={() => fold({ ...closed, [group]: !closed[group] })}
+        aria-label={`${expanded ? 'Collapse' : 'Expand'} ${title}`}
+        aria-expanded={expanded}
+        onClick={() =>
+          group === 'matrix' ? setMatrixOpen(!expanded) : fold({ ...closed, [group]: expanded })
+        }
       >
         <Triangle />
         {icon}
@@ -192,76 +237,19 @@ export function Daily() {
         Copy unfinished from {shortDate(prev)}
       </button>
     </div>
-  ) : freshDay(data, date) ? (
-    <p className="hint meal-hint">Use + to add a task, or drag one here from the matrix.</p>
-  ) : (
-    <div className="empty-day">
-      <ListChecks />
-      <strong>Start with one task</strong>
-      <p>Type above, or drag a task here from the matrix.</p>
-    </div>
-  )
+  ) : null
   return (
     <div className="daily-grid">
       <div className="daily-column">
-        <DropZone place={date} className="card plan-card">
+        <section ref={matrix} className="card matrix">
           <header className="section-title">
-            <h2>{disclosure('day', 'Day plan')}</h2>
+            <h2>{disclosure('matrix', 'Eisenhower matrix', <Grid2X2 />)}</h2>
+            <small>
+              Shared across days{matrixOpen && ' (Closes automatically after 5 minutes of inactivity)'}
+            </small>
           </header>
-          {!closed.day && (
-            <div className="plan-body">
-              <BlockList key={date} items={items} target={{ place: date }} open={setEditor} empty={empty} />
-            </div>
-          )}
-          <button
-            className="focus-log"
-            type="button"
-            onClick={() => setFocus(true)}
-            title="View and log deep work hours"
-          >
-            <Focus />
-            <strong>Deep work hours</strong>
-            <span className="grow" />
-            <span aria-live="polite" className="hours-total">
-              {total || '0'} <span>h</span>
-            </span>
-            <ChevronRight />
-          </button>
-          {Number(total) > 24 && (
-            <p className="error-line">Check the task entries. This day exceeds 24 hours.</p>
-          )}
-        </DropZone>
-        <section className="card reflection">
-          <header className="spread">
-            <h2>{disclosure('notes', 'Daily Note', <NotebookPen />)}</h2>
-            <NoteColor date={date} />
-          </header>
-          {!closed.notes && (
-            <textarea
-              className={`note-ink ${data.days[date]?.noteColor ?? ''}`}
-              aria-label="Daily Note"
-              value={data.days[date]?.note ?? ''}
-              rows={1}
-              placeholder="Summarize your day in one or two words"
-              onChange={(e) => {
-                const text = e.target.value
-                edit((w) => {
-                  if (text.trim()) beginDay(w, date)
-                  journalDay(w, date).note = text
-                })
-              }}
-            />
-          )}
-        </section>
-        <RecentDays />
-      </div>
-      <section className="card matrix">
-        <header className="section-title">
-          <h2>{disclosure('matrix', 'Eisenhower matrix', <Grid2X2 />)}</h2>
-          <small>Shared across days</small>
-        </header>
-        {!closed.matrix && (
-          <>
+          {/* Hide rather than unmount: a quick entry can still be in progress after five minutes. */}
+          <div hidden={!matrixOpen}>
             <div className="quadrants">
               {quadrants.map((q) => {
                 const tasks = data.tasks.filter((t) => t.place === q && (showDone || hasPendingWork(t)))
@@ -282,9 +270,71 @@ export function Daily() {
                 </button>
               )}
             </div>
-          </>
-        )}
-      </section>
+          </div>
+        </section>
+        <RecentDays openHistory={openHistory} />
+      </div>
+      <div className="daily-column">
+        <DropZone place={date} className="card plan-card">
+          <header className="section-title">
+            <h2>{disclosure('day', 'Day plan')}</h2>
+            <IconButton
+              className="no-print"
+              name="Undo day edit"
+              disabled={!undoDay}
+              onClick={() => undoDay?.()}
+            >
+              <Undo2 />
+            </IconButton>
+          </header>
+          {!closed.day && (
+            <div className="plan-body">
+              <BlockList key={date} items={items} target={{ place: date }} open={setEditor} empty={empty} />
+            </div>
+          )}
+        </DropZone>
+        <section className="card reflection">
+          <header className="spread">
+            <h2>{disclosure('notes', 'Daily Note', <NotebookPen />)}</h2>
+            <NoteColor date={date} current={ink} />
+          </header>
+          {!closed.notes && (
+            <textarea
+              className={`note-ink ${ink}`}
+              aria-label="Daily Note"
+              value={day?.note ?? ''}
+              rows={1}
+              placeholder="Summarize your day in one or two words"
+              onChange={(e) => {
+                const text = e.target.value
+                edit((w) => {
+                  if (text.trim()) beginDay(w, date)
+                  const entry = journalDay(w, date)
+                  if (!entry.note && !entry.noteColor && text) entry.noteColor = 'red'
+                  entry.note = text
+                })
+              }}
+            />
+          )}
+          <button
+            className="focus-log"
+            type="button"
+            onClick={() => setFocus(true)}
+            title="View and log deep work hours"
+          >
+            <Focus />
+            <strong>Deep work hours</strong>
+            <span className="grow" />
+            <span aria-live="polite" className="hours-total">
+              {total || '0'} <span>h</span>
+            </span>
+            <ChevronRight />
+          </button>
+          {Number(total) > 24 && (
+            <p className="error-line">Check the task entries. This day exceeds 24 hours.</p>
+          )}
+        </section>
+      </div>
       {editor && <BlockEditor state={editor} showCompletedMatrix={showDone} close={() => setEditor(null)} />}
       {focus && <FocusLog close={() => setFocus(false)} />}
     </div>

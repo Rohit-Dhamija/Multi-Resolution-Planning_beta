@@ -87,12 +87,6 @@
   }
 
   /* Day outline. */
-  [data-theme='dark'] .empty-day > svg.lucide {
-    color: var(--green);
-  }
-  [data-theme='dark'] .plan-body > .block-list > .quick:not(:focus-within) {
-    border-color: var(--field-line);
-  }
   [data-theme='dark'] .quick:focus-within,
   [data-theme='dark'] :is(.task-details, .quadrant) .quick:focus-within {
     background: var(--field);

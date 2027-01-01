@@ -44,8 +44,8 @@ button.group-create {
   padding-left: 32px;
 }
 .group-colors {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(82px, 1fr));
+  display: flex;
+  flex-wrap: wrap;
   min-width: 0;
   gap: 6px;
   padding: 0;
@@ -59,6 +59,7 @@ button.group-create {
   font-weight: 600;
 }
 .group-colors button {
+  flex: 1 0 auto;
   padding: 6px 4px;
   font-size: 12px;
   gap: 5px;
@@ -66,6 +67,15 @@ button.group-create {
 .group-colors button[aria-pressed='true'] {
   border-color: var(--ink);
   box-shadow: inset 0 0 0 0.5px var(--ink);
+}
+.group-colors small {
+  flex-basis: 100%;
+}
+.group-colors span,
+.group-selection span {
+  box-shadow:
+    inset 0 0 0 1px #0003,
+    0 0 0 1px #fff3;
 }
 .group-colors span {
   display: grid;

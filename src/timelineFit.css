@@ -1,4 +1,16 @@
+/* The grouped label's one-pixel outside shadow would cover the first
+   boundary, including an authored thin Today line. */
+[data-grouped] .chart-rows:has(.today-line[data-first]) .chart-label {
+  box-shadow: inset -1px 0 var(--rule);
+}
+
 @media screen {
+  .viz-root[data-unit='month'][data-compact] .slots .single-quarter,
+  .viz-root[data-unit='day'][data-compact] .slots:nth-child(2) > span {
+    font-size: 10px;
+    line-height: 1;
+    overflow: clip;
+  }
   .chart-headers .slots.print-detail {
     display: none;
   }

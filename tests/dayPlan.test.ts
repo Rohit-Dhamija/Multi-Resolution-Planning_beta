@@ -5,7 +5,11 @@ import { axisFor } from '../src/horizons.ts'
 import { parseTex } from '../src/tex.ts'
 import {
   dayFocus,
+  deleteBlock,
+  duplicateTask,
+  freshDay,
   hasPendingWork,
+  indentParent,
   insert,
   locate,
   move,
@@ -16,6 +20,7 @@ import {
   subtotal,
   beginDay,
 } from '../src/dayPlan.ts'
+import { DayUndo } from '../src/dayUndo.ts'
 import { mobileDay } from '../src/portable.ts'
 import {
   allBlocks,
@@ -43,6 +48,88 @@ test('the release calendar starts in 2027, then follows real dates without chang
   assert.ok(w.plans.every((p) => axisFor(p.layer, parseTex(p.source))?.start === '2027-01'))
   assert.ok(w.reviews.every((r) => r.date >= '2027-01-01'))
   assert.equal(w.tasks.length, 0)
+})
+
+test('duplicate keeps editable content, not logs, moved branches or rollover identities', () => {
+  const w = blank(day)
+  const root = { ...makeTask(day, 'Session', 'toggle'), note: 'Materials', copiedFrom: 'prior', done: true }
+  const part = { ...makeBlock('Chapter', 'toggle'), note: 'First draft', folded: true }
+  const past = { ...makeBlock('Moved'), moved: true, steps: [{ ...makeBlock('Old step'), hours: '1' }] }
+  part.steps.push({ ...makeBlock('Write'), hours: '0.25', done: true, copiedFrom: 'original' }, past)
+  root.steps.push(
+    part,
+    { ...makeBlock('Listen'), parallel: true },
+    { ...makeBlock('Meal', 'heading'), meal: 'lunch' },
+  )
+  w.tasks = [root, makeTask(day, 'Later')]
+  const before = structuredClone(w)
+  assert.equal(duplicateTask(w, past.steps[0].id), undefined)
+  assert.equal(duplicateTask(w, root.steps[2].id), undefined)
+  const id = duplicateTask(w, root.id)
+  const copy = w.tasks[1]
+  assert.equal(copy.id, id)
+  assert.equal(copy.note, 'Materials')
+  assert.equal(copy.steps[0].note, 'First draft')
+  const rows = [...allBlocks([copy])]
+  assert.deepEqual(
+    rows.map((b) => b.title),
+    ['Session', 'Chapter', 'Write', 'Listen', 'Meal'],
+  )
+  assert.ok(rows.every((b) => !b.done && !b.hours && !b.parallel && !b.moved && !b.copiedFrom && !b.meal))
+  assert.equal(dayFocus(w, day).total, '1.25')
+  assert.deepEqual(decode(JSON.stringify(w)), w) // also checks unique IDs throughout the tree
+  const childId = duplicateTask(w, part.id)
+  assert.deepEqual(
+    root.steps.map((b) => b.id),
+    [part.id, childId, ...before.tasks[0].steps.slice(1).map((b) => b.id)],
+  )
+  copy.steps[0].steps[0].title = 'Independent'
+  assert.equal(part.steps[0].title, 'Write')
+  assert.equal(dayFocus(w, day).total, '1.25')
+})
+
+test('indent uses visible siblings in this meal section and skips historical records', () => {
+  const w = blank(day)
+  beginDay(w, day)
+  const [lunch, dinner] = w.tasks
+  const first = { ...makeTask(day, 'Prepare'), hours: '1' }
+  const past = { ...makeTask(day, 'Past'), moved: true }
+  const second = { ...makeTask(day, 'Review'), hours: '0.5' }
+  w.tasks = [makeTask(day, 'Before'), lunch, first, past, second, dinner, makeTask(day, 'After')]
+  assert.equal(indentParent(w.tasks, 0), undefined)
+  assert.equal(indentParent(w.tasks, 2), undefined)
+  assert.equal(indentParent(w.tasks, 6), undefined)
+  const parent = indentParent(w.tasks, 4)
+  assert.equal(parent, first.id)
+  move(w, second.id, { place: day, parent })
+  assert.equal(locate(w, second.id)?.parent?.id, first.id)
+  assert.equal(subtotal(first), '1.5')
+  assert.equal(dayFocus(w, day).total, '1.5')
+
+  const visible = makeTask('both', 'Visible')
+  const hidden = { ...makeTask('both', 'Completed'), done: true }
+  const last = makeTask('both', 'Last')
+  w.tasks = [visible, hidden, last]
+  assert.equal(indentParent(w.tasks.filter(hasPendingWork), 1), visible.id)
+  const copy = duplicateTask(w, visible.id)
+  assert.deepEqual(
+    w.tasks.map((t) => t.id),
+    [visible.id, copy, hidden.id, last.id],
+  )
+})
+
+test('deleting the final task and marking the date cleared are one undoable change', () => {
+  const w = blank(day)
+  w.tasks = [makeTask(day, 'Only task'), makeTask('both', 'Matrix task')]
+  const before = structuredClone(w)
+  const history = new DayUndo()
+  deleteBlock(w, w.tasks[0].id)
+  assert.equal(freshDay(w, day), false)
+  const entry = history.record(before, w, day)!
+  assert.ok(history.restore(w, entry))
+  assert.deepEqual(w, before)
+  deleteBlock(w, w.tasks[1].id)
+  assert.deepEqual(w.days, {})
 })
 
 test('tomorrow is a filtered independent copy with attachments, nesting and no time logs', () => {

@@ -162,8 +162,13 @@ dialog.wide:has(.focus-history) {
 .daily-grid .recent-days {
   padding: 18px 19px 15px;
 }
+.focus-history-link {
+  padding: 6px 9px;
+  min-height: 32px;
+  font-size: 12px;
+}
 .recent-scroll {
-  max-height: min(700px, 70dvh);
+  max-height: min(700px, 60dvh);
   overflow: auto;
   margin-top: 10px;
 }

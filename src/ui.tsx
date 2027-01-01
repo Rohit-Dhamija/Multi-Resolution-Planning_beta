@@ -1,11 +1,13 @@
 import { createContext, useContext, useEffect, useId, useRef, type ReactNode } from 'react'
 import { AlertTriangle, X } from 'lucide-react'
 import type { Page, Workspace } from './workspace.ts'
+import type { DayEdit } from './dayUndo.ts'
 
 export type AppContext = {
   data: Workspace
-  edit: (action: (next: Workspace) => void) => void
-  notify: (text: string, undo?: () => void) => void
+  edit: (action: (next: Workspace) => void) => DayEdit | undefined
+  undoDay?: () => void
+  notify: (text: string, undo?: DayEdit) => void
   download: (name: string, text: string) => boolean
   clock: Date
   now: string

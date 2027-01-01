@@ -1,8 +1,16 @@
 import { daysIn, monthGap, monthOf, pad, shiftMonth, validDay } from './calendar.ts'
 import { firstMeal, insert } from './dayPlan.ts'
-import { defaultProjectGroup, groupActivity, visionNames, type GroupChoice } from './groups.ts'
+import {
+  activitySuggestions,
+  defaultProjectGroup,
+  groupActivity,
+  namedGroup,
+  putGroup,
+  type GroupChoice,
+} from './groups.ts'
 import { axisFor, currentSlot, extendMonths, type Layer } from './horizons.ts'
 import { addBar, parseTex } from './tex.ts'
+import { chartView, revealInterval } from './viewport.ts'
 import { calendarPlan, type Page, type Plan, type Task, type Workspace } from './workspace.ts'
 
 export type Entry = { name: string; start: string; end: string; editedEnd?: boolean }
@@ -80,44 +88,72 @@ function appendEntry(plan: Plan, entry: Entry) {
   const end = currentSlot(axis, entry.end)
   if (!entry.name.trim() || start === null || end === null || start < chart.first || start > end)
     throw Error(`Choose dates in this plan, starting ${axis.start} or later.`)
-  const extended = end > chart.last
-  if (extended) chart = parseTex(extendMonths(chart, end))
-  return { source: addBar(chart, entry.name.trim(), start, end), extended }
+  const view = plan.viewport && chartView(chart, axis, plan.viewport).viewport
+  if (end > chart.last) chart = parseTex(extendMonths(chart, end))
+  return {
+    source: addBar(chart, entry.name.trim(), start, end),
+    viewport: view && revealInterval(view, chart, start, end),
+  }
 }
 
 // Keep the real calendar pages. Prepare both segments before changing either,
 // so an existing draft or an unsupported chart cannot leave a partial goal.
-function addMonthlyEntry(w: Workspace, entry: Entry, today: string) {
+function addMonthlyEntry(w: Workspace, entry: Entry, today: string, choice?: GroupChoice) {
   const start = monthOf(entry.start)
   const end = monthOf(entry.end)
+  const group =
+    typeof choice === 'string' ? workingMonth(w, start)?.groups?.find((g) => g.id === choice) : choice
+  if (choice && !group) throw Error('This group is no longer available.')
   const pages = (start === end ? [start] : [start, end]).map((month) => {
     const existing = workingMonth(w, month)
-    const plan = existing ?? calendarPlan('monthly', month, today)
+    const plan = existing ? structuredClone(existing) : calendarPlan('monthly', month, today)
     const { source } = appendEntry(plan, {
       name: entry.name,
       start: month === start ? entry.start : `${month}-01`,
       end: month === end ? entry.end : `${month}-${daysIn(month)}`,
     })
-    return { plan, existing, source }
-  })
-  for (const { plan, existing, source } of pages) {
     plan.source = source
-    if (!existing) w.plans.push(plan)
+    if (group) {
+      const local = namedGroup(plan.groups ?? [], group.name)
+      groupActivity(
+        plan,
+        parseTex(source).rows.length - 1,
+        local?.id ?? { name: group.name, color: group.color ?? 'blue' },
+      )
+    }
+    return { plan, existing }
+  })
+  for (const { plan, existing } of pages) {
+    if (existing) Object.assign(existing, plan)
+    else w.plans.push(plan)
   }
-  return pages[0].plan
+  return pages[0].existing ?? pages[0].plan
+}
+
+export function addVisionGoal(w: Workspace, choice: GroupChoice, today: string) {
+  const existing = w.plans.find((p) => p.layer === 'vision' && p.managed)
+  const plan = existing ?? calendarPlan('vision', today.slice(0, 4) + '-01', today)
+  if (plan.draft !== undefined) throw Error('Apply or discard the existing LaTeX draft before adding a goal.')
+  if (typeof choice !== 'string') putGroup(plan, undefined, choice.name, [], choice.color)
+  if (!existing) w.plans.unshift(plan)
+  return plan
 }
 
 export function addGuidedEntry(w: Workspace, layer: Layer, entry: Entry, today: string, group?: GroupChoice) {
   const issue = dateError(layer, entry)
   if (issue) throw Error(issue)
-  if (layer === 'monthly') return addMonthlyEntry(w, entry, today)
+  if (layer === 'monthly') return addMonthlyEntry(w, entry, today, group)
   // Never silently rewrite a personal imported source file to make it fit.
   const existing = w.plans.find((p) => p.layer === layer && p.managed)
   const plan = existing ?? calendarPlan(layer, entry.start.slice(0, 4) + '-01', today)
-  const { source, extended } = appendEntry(plan, entry)
-  const choice = group ?? (layer === 'projects' ? defaultProjectGroup(plan.groups ?? [], visionNames(w)) : '')
+  const { source, viewport } = appendEntry(plan, entry)
+  const choice =
+    group ??
+    (layer === 'projects'
+      ? defaultProjectGroup(plan.groups ?? [], activitySuggestions(w.plans, 'vision'))
+      : '')
   if (choice) groupActivity(plan, parseTex(source).rows.length - 1, choice)
-  if (extended) delete plan.viewport
+  if (viewport) plan.viewport = viewport
   plan.source = source
   if (!existing) w.plans.unshift(plan)
   return plan

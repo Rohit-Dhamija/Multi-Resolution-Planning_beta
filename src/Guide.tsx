@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   ArrowLeft,
   ArrowRight,
@@ -15,25 +15,31 @@ import { iso, monthOf, shortMonth, validDay } from './calendar.ts'
 import {
   addDayEntry,
   addGuidedEntry,
+  addVisionGoal,
+  workingMonth,
   byMonth,
   dateError,
   defaultThrough,
   setupEntries,
   type Entry,
 } from './guidedEntry.ts'
-import { GroupPicker } from './GroupPicker.tsx'
+import { GroupColors, GroupPicker } from './GroupPicker.tsx'
+import { nextGroupColor, type GroupColor } from './groupColors.ts'
 import {
+  activitySuggestions,
   defaultProjectGroup,
   groupChoiceError,
-  visionNames,
-  withPendingGoal,
+  namedGroup,
+  suggestedGroup,
+  withPendingActivity,
   type GroupChoice,
+  type Suggestion,
 } from './groups.ts'
 import { layers, titles } from './horizons.ts'
 import { message } from './portable.ts'
 import { Landscape } from './Scenery.tsx'
 import { Confirm, ErrorLine, Modal, usePlanner, type Close } from './ui.tsx'
-import { makeTask, type Page, type Plan } from './workspace.ts'
+import { makeTask, type Page, type Plan, type PlanGroup } from './workspace.ts'
 import './guide.css'
 
 const pages = [...layers, 'daily'] as const
@@ -41,7 +47,7 @@ const fields = {
   vision: {
     icon: Compass,
     prompt: 'Think three years ahead. What would you like to be different in your life?',
-    label: 'Your long-term goal',
+    label: 'What’s one thing you need to accomplish to get there?',
     career: 'Find a job that fits my strengths',
     growth: 'Build a social life',
   },
@@ -76,21 +82,59 @@ function EntryStep({
   page,
   entry,
   update,
+  goal,
   children,
 }: {
   page: Page
   entry: Entry
   update: (change: Partial<Entry>) => void
+  goal?: {
+    name: string
+    set: (name: string) => void
+    groups: PlanGroup[]
+    color: GroupColor
+    choose: (color: GroupColor) => void
+  }
   children?: ReactNode
 }) {
   const field = fields[page]
   const { name, start, end } = entry
-  const custom = !!name.trim() && !examples.some(([key]) => field[key] === name)
+  const list = useId()
+  const matching = goal && namedGroup(goal.groups, goal.name)
+  const custom =
+    (!!name.trim() && !examples.some(([key]) => field[key] === name)) ||
+    (!!goal?.name.trim() && !examples.some(([, label]) => label === goal.name))
   const type = byMonth(page) ? 'month' : 'date'
   const max = byMonth(page) ? '9999-12' : '9999-12-31'
   return (
     <>
       <p>{field.prompt}</p>
+      {goal && (
+        <>
+          <label>
+            Your long-term goal (optional)
+            <input
+              name="goal"
+              autoComplete="off"
+              value={goal.name}
+              list={goal.groups.length ? list : undefined}
+              placeholder={
+                goal.groups.length
+                  ? 'Name a goal or choose an existing one'
+                  : 'What would you like to achieve?'
+              }
+              onChange={(e) => goal.set(e.target.value)}
+            />
+          </label>
+          {goal.groups.length > 0 && (
+            <datalist id={list}>
+              {goal.groups.map((g) => (
+                <option key={g.id} value={g.name} />
+              ))}
+            </datalist>
+          )}
+        </>
+      )}
       <label>
         {field.label} (optional)
         <input
@@ -147,6 +191,12 @@ function EntryStep({
           {children}
         </>
       )}
+      {goal?.name.trim() &&
+        (matching ? (
+          <small>Using the existing group “{matching.name}”.</small>
+        ) : (
+          <GroupColors value={goal.color} change={goal.choose} />
+        ))}
       <div className="guide-examples" role="group" aria-label="Optional examples">
         <div className="eyebrow">Examples</div>
         {examples.map(([key, label, Icon]) => {
@@ -158,7 +208,10 @@ function EntryStep({
               className="guide-example"
               aria-pressed={selected}
               disabled={custom}
-              onClick={() => update({ name: selected ? '' : field[key] })}
+              onClick={() => {
+                goal?.set(selected ? '' : label)
+                update({ name: selected ? '' : field[key] })
+              }}
             >
               <span>
                 <Icon />
@@ -203,33 +256,77 @@ export function Appearance({ close }: Close) {
   )
 }
 
+// A choice based on the previous answer follows edits made with Back until
+// the form is saved. Other groups, explicit colors and Ungrouped stay independent.
+function useGuidedGroup(groups: PlanGroup[], goals: Suggestion[], pending: boolean, auto: boolean) {
+  const [selection, select] = useState<GroupChoice | { pending: true; color?: GroupColor }>()
+  const fallback = auto ? defaultProjectGroup(groups, goals, pending) : ''
+  let value: GroupChoice
+  if (typeof selection === 'object' && 'pending' in selection) {
+    const next = pending ? suggestedGroup(groups, goals[0]) : ''
+    value = typeof next === 'string' || !selection.color ? next : { ...next, color: selection.color }
+  } else if (typeof selection === 'string' && selection && !groups.some((g) => g.id === selection)) {
+    value = ''
+  } else value = selection ?? fallback
+  function change(choice: GroupChoice) {
+    if (
+      pending &&
+      typeof choice === 'object' &&
+      !choice.custom &&
+      choice.name === goals[0].name &&
+      choice.parent === goals[0].parent
+    ) {
+      const source = suggestedGroup(groups, goals[0])
+      select({
+        pending: true,
+        color: typeof source === 'object' && source.color !== choice.color ? choice.color : undefined,
+      })
+    } else select(choice)
+  }
+  return { groups, goals, value, change }
+}
+
 export function Guide({
   close,
   onComplete,
+  onRestore,
   firstRun,
 }: Close & {
   firstRun: boolean
+  onRestore?: () => void
   onComplete: (plans: Plan[], day?: string) => void
 }) {
   const { now, data, edit, clock } = usePlanner()
   const [welcome, showWelcome] = useState(firstRun)
   const [entries, setEntries] = useState(() => setupEntries(now))
-  const [visionGroup, chooseVisionGroup] = useState<GroupChoice>('')
-  const [choice, chooseGroup] = useState<GroupChoice>()
+  const [goal, setGoal] = useState('')
   const visionGroups = data.plans.find((p) => p.layer === 'vision' && p.managed)?.groups ?? []
-  const groups = data.plans.find((p) => p.layer === 'projects' && p.managed)?.groups ?? []
-  const goal = entries.vision.name
-  const savedGoals = useMemo(() => visionNames(data), [data.plans])
-  const goals = withPendingGoal(savedGoals, goal)
+  const projectGroups = data.plans.find((p) => p.layer === 'projects' && p.managed)?.groups ?? []
+  const monthlyGroups = workingMonth(data, monthOf(entries.monthly.start))?.groups ?? []
+  const [color, chooseColor] = useState<GroupColor>(() => nextGroupColor(visionGroups))
+  const visionGroup = goal.trim() ? (namedGroup(visionGroups, goal)?.id ?? { name: goal.trim(), color }) : ''
+  const objectives = useMemo(() => activitySuggestions(data.plans, 'vision'), [data.plans])
+  const projects = useMemo(() => activitySuggestions(data.plans, 'projects'), [data.plans])
+  const projectPicker = useGuidedGroup(
+    projectGroups,
+    withPendingActivity(objectives, entries.vision.name, visionGroups, visionGroup),
+    !!entries.vision.name.trim(),
+    true,
+  )
+  const monthlyPicker = useGuidedGroup(
+    monthlyGroups,
+    withPendingActivity(projects, entries.projects.name, projectGroups, projectPicker.value),
+    !!entries.projects.name.trim(),
+    false,
+  )
   const grouping = {
-    vision: { groups: visionGroups, value: visionGroup, change: chooseVisionGroup },
-    projects: {
-      groups,
-      goals,
-      value: choice ?? defaultProjectGroup(groups, goals, goal),
-      change: chooseGroup,
+    vision: undefined,
+    projects: { ...projectPicker, label: 'Which objective does this support?' },
+    monthly: {
+      ...monthlyPicker,
+      label: 'Which project does this support? (optional)',
+      source: 'short-term projects' as const,
     },
-    monthly: undefined,
     daily: undefined,
   }
   const [step, setStep] = useState<Page>('vision')
@@ -238,7 +335,7 @@ export function Guide({
   const [error, setError] = useState('')
   const heading = useRef<HTMLHeadingElement>(null)
   const index = pages.indexOf(step)
-  const filled = pages.filter((page) => entries[page].name.trim())
+  const filled = pages.filter((page) => entries[page].name.trim() || (page === 'vision' && goal.trim()))
   const exit = () => (filled.length ? setDiscard(true) : close())
   useEffect(() => {
     heading.current?.focus()
@@ -249,6 +346,7 @@ export function Guide({
     if (finish || pages.indexOf(to) > index) {
       for (const page of filled) {
         if (page !== step && !finish) continue
+        if (!entries[page].name.trim()) continue
         const group = grouping[page]
         const issue = dateError(page, entries[page]) ?? (group && groupChoiceError(group.groups, group.value))
         if (issue) {
@@ -270,7 +368,18 @@ export function Guide({
             adding = page
             const entry = entries[page]
             if (page === 'daily') addDayEntry(w, makeTask(entry.start, entry.name))
-            else destinations.push(addGuidedEntry(w, page, entry, iso(clock), grouping[page]?.value))
+            else if (page === 'vision' && !entry.name.trim())
+              destinations.push(addVisionGoal(w, visionGroup, now))
+            else
+              destinations.push(
+                addGuidedEntry(
+                  w,
+                  page,
+                  entry,
+                  iso(clock),
+                  page === 'vision' ? visionGroup : grouping[page].value,
+                ),
+              )
           }
         })
       }
@@ -296,6 +405,11 @@ export function Guide({
           <button type="button" className="link" onClick={close}>
             Not now
           </button>
+          {onRestore && (
+            <button type="button" className="link" onClick={onRestore}>
+              Restore backup
+            </button>
+          )}
           <span className="grow" />
           <button type="button" className="primary" data-first onClick={() => showWelcome(false)}>
             Long-term Goal
@@ -362,16 +476,13 @@ export function Guide({
               key={step}
               page={step}
               entry={entries[step]}
+              goal={
+                step === 'vision'
+                  ? { name: goal, set: setGoal, groups: visionGroups, color, choose: chooseColor }
+                  : undefined
+              }
               update={(change) => {
                 setError('')
-                if (
-                  step === 'vision' &&
-                  change.name !== undefined &&
-                  typeof choice === 'object' &&
-                  !choice.custom &&
-                  choice.name === goal.trim()
-                )
-                  chooseGroup(undefined)
                 setEntries((all) => ({ ...all, [step]: { ...all[step], ...change } }))
               }}
             >

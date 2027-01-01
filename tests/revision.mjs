@@ -1,3 +1,4 @@
+import { addDayTask, daySlot } from './dayActions.mjs'
 import { chromium } from 'playwright-core'
 import assert from 'node:assert/strict'
 import { mkdirSync } from 'node:fs'
@@ -41,7 +42,7 @@ try {
   await click('Not now')
   assert.equal(await page.locator('.tabs [aria-current=page]').innerText(), 'Long-term vision')
   await click('Day plan')
-  await field('Add a task').waitFor()
+  await daySlot(page).waitFor()
   await shot('first')
   assert.match(await page.locator('.day-date').innerText(), /2027.*\n.*January 1/s)
   const positions = await page
@@ -60,7 +61,7 @@ try {
   await saved()
   await page.clock.setFixedTime(new Date('2027-01-01T10:30:00'))
   await page.reload()
-  await click('Guided setup')
+  await click('New vision')
   await shot('guide')
   assert.equal(await dialog.locator('.guide-example').count(), 2)
   await dialog.getByText('Examples', { exact: true }).waitFor()
@@ -80,16 +81,15 @@ try {
   await shot('long-term-example')
   await career.click()
   assert.equal(await field('Through', dialog).inputValue(), '2029-12')
-  assert.equal(await field('Group', dialog).inputValue(), '')
-  await click('New group', dialog)
-  await field('Group name', dialog).fill('Career goals')
+  assert.equal(await field('Your long-term goal (optional)', dialog).inputValue(), 'Career')
+  await field('Your long-term goal (optional)', dialog).fill('Career goals')
   await click('Rose', dialog)
   await shot('vision-group')
   await click('Next', dialog)
   await career.click()
   assert.match(await dialog.locator('input[name=entry]').inputValue(), /develop.*skills/i)
   assert.equal(
-    await field('Group', dialog).locator('option:checked').innerText(),
+    await field('Which objective does this support?', dialog).locator('option:checked').innerText(),
     'Find a job that fits my strengths',
   )
   assert.equal(await field('Through', dialog).inputValue(), '2027-06')
@@ -133,14 +133,20 @@ try {
   const scroll = main.locator('.timeline-scroll')
   await scroll.waitFor()
   assert.match(await main.innerText(), /2027/)
-  assert.match(await main.innerText(), /2031/)
+  assert.deepEqual(await main.locator('.slots').first().locator('span').allTextContents(), [
+    '2027',
+    '2028',
+    '2029',
+  ])
+  assert.equal(await main.locator('.today-label').count(), 0)
+  assert.equal(parseFloat(await main.locator('.today-line').evaluate((el) => el.style.left)), 0)
   assert.equal(
     await main.locator('.viz-root').evaluate((el) => getComputedStyle(el).backgroundColor),
     'rgb(255, 255, 255)',
   )
   assert.ok(await page.evaluate(() => document.fonts.check('500 16px "CMU Serif"')))
   await shot('vision')
-  assert.ok(await scroll.evaluate((el) => el.scrollWidth === el.clientWidth), 'all five years fit')
+  assert.ok(await scroll.evaluate((el) => el.scrollWidth === el.clientWidth), 'three visible years fit')
   await click('Zoom in', main)
   await click('Next dates', main)
   assert.ok(await scroll.evaluate((el) => el.scrollLeft > 0))
@@ -153,13 +159,17 @@ try {
   const before = (await store()).snapshots[0]
   assert.equal(await page.locator('.snapshot').count(), 1)
   await click('Extend a year', main)
+  assert.equal(await main.locator('.slots').first().locator('span').count(), 4)
+  await click('Extend a year', main)
+  assert.equal((await store()).plans[0].source, w.plans[0].source)
+  await click('Extend a year', main)
   await click('Extend a year', main)
   await saved()
   assert.match(await main.innerText(), /2033/)
   assert.ok(
     await scroll.evaluate((el) => el.scrollLeft > 0 && el.scrollWidth - el.clientWidth - el.scrollLeft < 2),
   )
-  await click('New vision')
+  await click('Add activity', main)
   await field('Activity name', dialog).fill('Prepare a presentation')
   await click('Choose a later month', dialog)
   await field('Start', dialog).fill('2034-01')
@@ -179,14 +189,8 @@ try {
       return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === el
     }),
   )
-  assert.ok(
-    await page.locator('.snapshot .today-label button').evaluate((el) => {
-      const range = document.createRange()
-      range.selectNodeContents(el)
-      return range.getClientRects().length === 1
-    }),
-    'TODAY should fit on one line at the left edge',
-  )
+  assert.equal(await page.locator('.snapshot .today-label').count(), 0)
+  assert.equal(await page.locator('.snapshot .today-line').count(), 1)
   assert.equal(await main.locator('.toolbar').isVisible(), false)
   await click('Show tools')
   await click('Add activity', main)
@@ -213,7 +217,7 @@ try {
 
   await click('Day plan')
   const outline = page.locator('.plan-card')
-  await add('Add a task', 'Prepare for interview')
+  await addDayTask(page, 'Prepare for interview')
   const interviewHours = field('Deep work hours for Prepare for interview', outline)
   await interviewHours.fill('1')
   await saved()
@@ -237,11 +241,95 @@ try {
   assert.equal(await field('Deep work hours for Practice aloud').count(), 0)
   assert.ok(await outline.locator('.task-subtotal').filter({ hasText: '1.75 h' }).isVisible())
   assert.equal((await page.locator('.hours-total').innerText()).trim(), '1.75 h')
+  const taskTitle = (name) => btn(name, outline)
+  const selected = outline.locator('.task-line.selected button.task-label[aria-pressed=true]')
+  const press = (key) => page.keyboard.press(key)
+  const tasks = async () => {
+    await saved()
+    return (await store()).tasks
+  }
+  const originalTree = await tasks()
+  const subtaskInput = outline.getByRole('textbox', { name: 'Add subtask' })
+  assert.equal(await subtaskInput.count(), 0)
+  await btn('Add subtask', outline).first().click()
+  assert.ok(await subtaskInput.evaluate((el) => el === document.activeElement))
+  await press('Escape')
+  assert.equal(await subtaskInput.count(), 0)
+  await taskTitle('Practice aloud').focus()
+  await press('Tab')
+  assert.equal(await selected.count(), 0)
+  await taskTitle('Practice aloud').press('Enter')
+  assert.equal(await selected.innerText(), 'Practice aloud')
+  assert.match(await outline.locator('.task-shortcuts').innerText(), /Tab.*(Ctrl\+D|⌘D).*Delete/)
+  await press('Escape')
+  assert.equal(await selected.count(), 0)
+  await taskTitle('Practice aloud').click()
+  await press('Enter')
+  const rename = field('Edit block title', outline)
+  await rename.fill('Uncommitted')
+  await press('ControlOrMeta+d')
+  await press('Delete')
+  assert.equal(await dialog.count(), 0)
+  await press('Escape')
+  assert.deepEqual(await tasks(), originalTree)
+  await taskTitle('Practice aloud').click()
+  await press('ControlOrMeta+d')
+  assert.ok(await selected.evaluate((el) => el === document.activeElement))
+  const duplicated = await tasks()
+  const children = duplicated.find((t) => t.title === 'Prepare for interview').steps
+  assert.equal(children.length, 3)
+  assert.equal(children[2].title, 'Practice aloud')
+  assert.notEqual(children[1].id, children[2].id)
+  assert.deepEqual(
+    children[2].steps.map((s) => [s.title, s.done, s.hours]),
+    [
+      ['Record introduction', false, undefined],
+      ['Pick example', false, undefined],
+    ],
+  )
+  assert.equal(await page.locator('.hours-total').innerText(), '1.75 h')
+  await press('Delete')
+  await click('Cancel', dialog)
+  assert.deepEqual(await tasks(), duplicated)
+  await taskTitle('Practice aloud').last().click()
+  await press('Delete')
+  await click('Delete', dialog)
+  assert.deepEqual(await tasks(), originalTree)
+  await press('ControlOrMeta+z')
+  assert.deepEqual(await tasks(), duplicated)
+  await press('ControlOrMeta+z')
+  assert.deepEqual(await tasks(), originalTree)
+  await taskTitle('Pick example').click()
+  await press('Delete')
+  await click('Cancel', dialog)
+  assert.deepEqual(await tasks(), originalTree)
   await click('Collapse Practice aloud')
   assert.equal(await field('Record introduction').count(), 0)
   await click('Expand Practice aloud')
-  await add('Add a task', 'Submit application')
+  await addDayTask(page, 'Submit application')
+  const beforeIndent = await tasks()
+  await taskTitle('Submit application').click()
+  await press('Tab')
+  assert.equal(await selected.innerText(), 'Submit application')
+  assert.ok(await selected.evaluate((el) => el === document.activeElement))
+  assert.equal(
+    (await tasks()).find((t) => t.title === 'Prepare for interview').steps.at(-1).title,
+    'Submit application',
+  )
+  await press('Delete')
+  assert.equal(await dialog.count(), 0)
+  assert.deepEqual(await tasks(), originalTree)
+  await press('ControlOrMeta+z')
+  assert.ok(await details.getByText('Submit application', { exact: true }).isVisible())
+  await press('ControlOrMeta+z')
+  assert.deepEqual(await tasks(), beforeIndent)
+  await taskTitle('Submit application').click()
+  await press('ControlOrMeta+d')
+  assert.equal(await taskTitle('Submit application').count(), 2)
+  await press('ControlOrMeta+z')
+  assert.deepEqual(await tasks(), beforeIndent)
   await field('Submit application').check()
+  await click('Expand Eisenhower matrix')
   await add('Add to Important & urgent', 'Call back')
   await add('Add to Important, not urgent', 'Mentoring session')
   await field('Daily Note').fill('Stay on the first day')
@@ -252,7 +340,7 @@ try {
   assert.equal(interview.kind, 'toggle')
   assert.equal(interview.steps[0].title, interview.title)
   await click('Next day')
-  await add('Add a task', 'Pre-existing meeting')
+  await addDayTask(page, 'Pre-existing meeting')
   await click('Previous day')
   const draft = field('Add to Neither urgent nor important')
   await draft.fill('Not yet submitted')
@@ -281,6 +369,8 @@ try {
   assert.equal(await outline.getByText('Call back', { exact: true }).count(), 1)
   await click('Previous day')
   await page.keyboard.press('Control+d')
+  assert.equal(await page.locator('.day-stepper time').getAttribute('datetime'), '2027-01-01')
+  await click('Plan tomorrow')
   const transition = page.locator('.day-transition')
   await transition.waitFor()
   assert.equal(await page.locator('.day-stepper time').getAttribute('datetime'), '2027-01-02')
@@ -308,14 +398,14 @@ try {
   await page.getByTitle('Open calendar').click()
   await field('Choose a date', dialog).fill('2027-12-31')
   await click('Go', dialog)
-  const quick = field('Add a task')
-  await quick.fill('Book design')
-  await click('Add task with details')
+  await click('Expand Eisenhower matrix')
+  await daySlot(page).click()
+  await field('Task', dialog).fill('Discard draft')
   await click('Cancel', dialog)
-  assert.equal(await quick.inputValue(), 'Book design')
-  await quick.press('Enter')
+  assert.equal(await field('Discard draft').count(), 0)
+  await addDayTask(page, 'Book design')
   await field('Deep work hours for Book design').fill('2')
-  await add('Add a task', 'Listen to a lecture')
+  await addDayTask(page, 'Listen to a lecture')
   const mode = field('Time mode for Listen to a lecture')
   await field('Deep work hours for Listen to a lecture').fill('1')
   await mode.selectOption('parallel')
@@ -326,7 +416,7 @@ try {
   await click('Switch to Parallel', dialog)
   assert.equal(await page.locator('.hours-total').innerText(), '2 h')
   assert.equal(await field('Deep work hours for Listen to a lecture').count(), 0)
-  await add('Add a task', 'Prepare slides')
+  await addDayTask(page, 'Prepare slides')
   await field('Deep work hours for Prepare slides').fill('0.25')
   await click('Edit Prepare slides')
   await click('Add a step', dialog)
@@ -368,11 +458,13 @@ try {
   await click('Previous day')
   assert.equal(await page.locator('.hours-total').innerText(), '2.75 h')
   await page.keyboard.press('Meta+d')
+  assert.equal(await page.locator('.day-stepper time').getAttribute('datetime'), '2027-12-31')
+  await page.locator('.carry').click()
   await transition.waitFor()
   assert.equal(await field('Book design', outline).count(), 0)
   assert.equal(await field('Book design', page.locator('.important')).count(), 1)
   await page.keyboard.press('a')
-  assert.equal(await quick.inputValue(), 'a')
+  assert.equal(await field('Add a task').count(), 0)
   await transition.waitFor({ state: 'hidden' })
   await saved()
   assert.deepEqual(
@@ -382,7 +474,7 @@ try {
   console.log('PASS: Parallel, editor nesting, move undo, reduced motion and deferred work across New Year')
   assert.deepEqual(errors, [])
   console.log(
-    'PASS: nested tasks, time subtotals and journal search, carry forward with unrelated work preserved, shared matrix drag, Ctrl+D deduplication, restart',
+    'PASS: nested tasks, time subtotals and journal search, carry forward with unrelated work preserved, shared matrix drag, manual carry deduplication, restart',
   )
 } catch (e) {
   console.error(e, errors)

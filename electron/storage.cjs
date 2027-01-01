@@ -4,7 +4,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { randomUUID } = require('node:crypto')
 
-const latestVersion = 4
+const latestVersion = 5
 const newerFormat = 'This workspace uses a newer format. Open it with a newer version of the planner.'
 
 // The renderer owns the full schema. Never reserialize or execute its contents.

@@ -25,13 +25,14 @@ const tourSteps = ['vision', 'projects', 'monthly', 'daily', 'matrix', 'carry'] 
 
 // The real tabs remain usable. A user can follow the highlighted tab, use
 // the equivalent button here, or leave the tour without making any changes.
-export function PlannerTour({ page, close }: Close & { page: Page }) {
+export function PlannerTour({ page, openMatrix, close }: Close & { page: Page; openMatrix: () => void }) {
   const { navigate, data, date, clock } = usePlanner()
   const [dayStep, show] = useState<'daily' | 'matrix' | 'carry'>('daily')
   const step = page === 'daily' ? dayStep : page
   const matrixBefore = useRef(new Set<string>())
   const launchMatrix = () => {
     matrixBefore.current = new Set(data.tasks.filter((t) => isMatrix(t.place)).map((t) => t.id))
+    openMatrix()
     show('matrix')
   }
   useEffect(() => {
@@ -78,7 +79,7 @@ export function PlannerTour({ page, close }: Close & { page: Page }) {
   const tips = {
     vision: [
       'Long-term vision',
-      'See your goals together across five years. Click Short-term projects above to see what brings one closer.',
+      'Start with a three-year view of your goals. Click Short-term projects above to see what brings one closer.',
     ],
     projects: [
       'Short-term projects',
@@ -90,7 +91,7 @@ export function PlannerTour({ page, close }: Close & { page: Page }) {
     ],
     daily: [
       'Day plan',
-      'Put the tasks you plan to do on this date around Lunch and Dinner. Check them off as you go.',
+      'Use + to add a task before Lunch, between meals or after Dinner. Check off tasks as you go.',
     ],
     matrix: [
       'Try the Eisenhower matrix',
@@ -98,7 +99,7 @@ export function PlannerTour({ page, close }: Close & { page: Page }) {
     ],
     carry: [
       label,
-      'The red button or Ctrl+D copies unfinished tasks to the next day. Completed tasks, notes for the day and logged hours stay here.',
+      'The red button copies unfinished tasks to the next day. Completed tasks, the Daily Note and logged hours stay here.',
     ],
   }
   const [title, text] = tips[step]
@@ -175,14 +176,28 @@ export function Help({
             <ChevronRight />
           </summary>
           <p>
-            Use the red button or Ctrl+D (⌘D on Mac) to copy the day’s structure and unfinished tasks.
-            Tomorrow’s existing work stays in place. Adding more tasks and copying again won’t duplicate the
-            ones you already copied.
+            Use + in the Day plan to add a task, or expand the Eisenhower matrix to drag one in. The red
+            button beside the date copies the day’s structure and unfinished tasks. Tomorrow’s existing work
+            stays in place. Copying again won’t duplicate the tasks you already copied.
           </p>
           <p>
-            Click the triangle by any task to add subtasks. A solid triangle means it has subtasks. Drag
-            unfinished work back to the matrix or use the task menu to reschedule it. Time you’ve already
+            Click a task title to select it. Click again or press Enter to rename it, or press Escape to
+            deselect it. Tab nests a selected task under the task just above it in the same section. You can
+            also open the triangle beside a task and use + to add a subtask.
+          </p>
+          <p>
+            Ctrl+D (⌘D on Mac) duplicates the selected task, its notes and editable subtasks. The copy starts
+            unchecked with no logged hours. Delete removes the selected task. You’ll be asked to confirm if
+            this would remove subtasks or logged work.
+          </p>
+          <p>
+            Drag unfinished work back to the matrix or use the task menu to reschedule it. Time you’ve already
             logged stays on the original date.
+          </p>
+          <p>
+            Undo reverses up to 20 recent edits in the current view. The Day plan and matrix share one undo
+            history. Use Ctrl+Z (⌘Z on Mac) outside text fields, or the Undo button. Inside a text field or
+            the LaTeX editor, the shortcut undoes typing instead. Undo can’t reverse a backup restore.
           </p>
         </details>
         <details>
@@ -200,7 +215,8 @@ export function Help({
             plans. You don’t have to write anything twice.
           </p>
           <p>
-            <strong>Deep work history</strong> plots the hours you entered. An empty time field isn’t a zero.
+            <strong>Deep work history</strong> next to Last 30 days plots the hours you entered. An empty time
+            field isn’t a zero.
           </p>
           <div className="actions">
             <button onClick={() => open('journal')}>Daily journal</button>
@@ -231,17 +247,24 @@ export function Help({
             <ChevronRight />
           </summary>
           <p>
-            Drag a bar to move it or its edges to resize it. Click it for exact dates or progress. Hold Ctrl
-            and scroll to zoom. If dates extend beyond the screen, hold Shift and scroll to move left or
-            right.
+            Drag a bar to move it or its edges to resize it. Click it for exact dates or progress. In Edit
+            interval, Duplicate copies just the saved interval to a new row in the same group. It won’t apply
+            unsaved changes. Hold Ctrl and scroll to zoom, or Shift and scroll to move left or right.
+          </p>
+          <p>
+            New vision opens Guided setup. New project creates a group in Short-term projects. On Monthly
+            plan, use New group to organize tasks. Use + on a group to add work to it, or Add activity to
+            start without a group.
           </p>
           <p>
             TODAY follows your computer’s date when it’s in range. Adjust the line in Plan settings. For
-            deadlines and other events, choose Milestone and give it a label and color.
+            deadlines and other events, choose Milestone and give it a label and color. Drag the line or its
+            label to move it, or click for an exact date. Turn off Show milestones to hide them without
+            removing them or hiding TODAY.
           </p>
           <p>
-            Use New group for a named section you can move or collapse. For a simple break between ungrouped
-            rows, choose Plan settings → Add divider. Use the row arrows to move the line.
+            For a simple break between ungrouped rows, choose Add divider in the toolbar. Pick a color and use
+            the row arrows to move the line.
           </p>
           <p>
             Save snapshot keeps the full chart even if you’ve hidden years. Scroll down to compare versions.

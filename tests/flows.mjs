@@ -1,3 +1,4 @@
+import { addDayTask } from './dayActions.mjs'
 import { chromium } from 'playwright-core'
 import assert from 'node:assert/strict'
 import { mkdirSync } from 'node:fs'
@@ -18,21 +19,78 @@ const btn = (name, scope = page) => scope.getByRole('button', { name, exact: tru
 const dialog = page.locator('dialog')
 const input = (name, scope = page) => scope.getByLabel(name, { exact: true })
 const saved = () => page.getByText('Saved locally', { exact: true }).waitFor()
-const task = async (title) => {
-  const field = input('Add a task')
-  await field.fill(title)
-  await field.press('Enter')
-}
+const task = (title) => addDayTask(page, title)
 const upload = async (text) =>
   page
     .locator('input[type=file]')
     .setInputFiles({ name: 'Provided.tex', mimeType: 'text/plain', buffer: Buffer.from(text) })
+async function dayHistoryAndIdle() {
+  const fresh = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+  fresh.on('pageerror', (e) => errors.push(e.message))
+  fresh.setDefaultTimeout(5000)
+  const click = (name) => btn(name, fresh).click()
+  const expand = 'Expand Eisenhower matrix'
+  const undo = () => fresh.keyboard.press('ControlOrMeta+z')
+  const state = async () => {
+    await fresh.clock.fastForward(300)
+    return fresh.evaluate((k) => JSON.parse(localStorage.getItem(k)), key)
+  }
+  await fresh.clock.install({ time: new Date('2027-01-01T09:00:00') })
+  await fresh.clock.pauseAt(new Date('2027-01-01T09:00:01'))
+  await fresh.goto(url)
+  await click('Not now')
+  await click('Day plan')
+  const initial = await state()
+  const hint = fresh.getByText(/Closes automatically after 5 minutes/)
+  assert.ok(await hint.isHidden())
+  await click(expand)
+  assert.ok(await hint.isVisible())
+  await fresh.clock.fastForward(299999)
+  const draft = input('Add to Important & urgent', fresh)
+  await draft.fill('Preserve this draft')
+  await fresh.clock.fastForward(299999)
+  assert.ok(await draft.isVisible())
+  await fresh.clock.fastForward(1)
+  assert.ok(await hint.isHidden())
+  await click(expand)
+  assert.equal(await draft.inputValue(), 'Preserve this draft')
+  assert.deepEqual(await state(), initial)
+  await draft.press('Enter')
+  const matrixState = await state()
+  await fresh
+    .locator('.both')
+    .getByRole('button', { name: /Move to day plan/ })
+    .click()
+  await undo()
+  assert.deepEqual(await state(), matrixState)
+  assert.equal(await btn('Undo', fresh).count(), 0)
+  await click('Undo day edit')
+  assert.deepEqual(await state(), initial)
+  await addDayTask(fresh, 'Sketch a route')
+  const taskState = await state()
+  const note = input('Daily Note', fresh)
+  await note.pressSequentially('Take a walk')
+  await note.blur()
+  await fresh.keyboard.press('Meta+z')
+  assert.deepEqual(await state(), taskState)
+  await input('Sketch a route', fresh).check()
+  await undo()
+  assert.deepEqual(await state(), taskState)
+  await click('Next day')
+  await undo()
+  assert.deepEqual(await state(), taskState)
+  await fresh.close()
+  console.log(
+    'PASS: matrix idle threshold and draft preservation, shared toast/keyboard undo, notes and date boundaries',
+  )
+}
 mkdirSync('build', { recursive: true })
 try {
   await page.clock.setFixedTime(new Date('2027-01-01T10:30:00'))
   await page.goto(url)
   await btn('Not now').click()
   await btn('Day plan').click()
+  await btn('Expand Eisenhower matrix').click()
   await task('Pack lunch')
   await task('Read')
   await task('Water plants')
@@ -133,7 +191,29 @@ try {
   await upload(source)
   await btn('Import plan', dialog).click()
   await saved()
-  assert.equal((await store()).plans[0].source, source)
+  const imported = (await store()).plans[0]
+  assert.equal(imported.source, source)
+  await btn('Table').click()
+  await btn('Edit row 1 interval 2').click()
+  await input('Activity name (optional)', dialog).fill('Not saved')
+  await btn('Duplicate', dialog).click()
+  await saved()
+  const copied = (await store()).plans[0]
+  assert.deepEqual(copied.groups, imported.groups)
+  assert.match(copied.source, /\\ganttbar\{A\}\{6\}\{10\}\r\n/)
+  assert.doesNotMatch(copied.source, /Not saved/)
+  await btn('Edit row 3 interval 1').click()
+  await input('Activity name (optional)', dialog).fill('Independent')
+  await btn('Save changes', dialog).click()
+  await saved()
+  assert.equal((await store()).plans[0].source, copied.source.replace('{A}{6}', '{Independent}{6}'))
+  await page.keyboard.press('ControlOrMeta+z')
+  await saved()
+  assert.deepEqual((await store()).plans[0], copied)
+  await btn('Timeline').click()
+  await page.keyboard.press('ControlOrMeta+z')
+  await saved()
+  assert.deepEqual((await store()).plans[0], imported)
   await page.locator('.mark').first().click()
   await btn('Delete', dialog).click()
   await btn('Delete', dialog).click()
@@ -156,7 +236,7 @@ try {
   await page.mouse.up()
   await saved()
   assert.ok((await store()).plans[0].source.includes('\\ganttbar{B}{4}{7}'))
-  await btn('Plan settings').click()
+  await btn('Add divider').click()
   await btn('Add divider', dialog).click()
   await btn('Plan settings').click()
   await btn('Today line', dialog).click()
@@ -188,7 +268,7 @@ try {
   await btn('Long-term vision').click()
   await btn('Full screen').click()
   await btn('Show tools').click()
-  await btn('Plan settings').click()
+  await btn('Add divider').click()
   await btn('Add divider', dialog).click()
   await btn('Discard & reopen').waitFor()
   await page.locator('.chart-expanded').waitFor({ state: 'detached' })
@@ -203,10 +283,15 @@ try {
   await page.evaluate(
     ([k, good]) => {
       localStorage.setItem(k + '.previous', JSON.stringify(good))
-      localStorage.setItem(k, JSON.stringify({ ...good, version: 5 }))
+      localStorage.setItem(k, JSON.stringify({ ...good, version: 6 }))
     },
     [key, valid],
   )
+  await page.reload()
+  await btn('Use previous saved copy').click()
+  await page.getByText(/uses a newer format/).waitFor()
+  assert.deepEqual(await store(), { ...valid, version: 6 })
+  await page.evaluate((k) => localStorage.setItem(k, '{"version":4,"plans":[]}'), key)
   await page.reload()
   await btn('Use previous saved copy').click()
   await btn('Day plan').click()
@@ -220,6 +305,7 @@ try {
   await btn('Use previous saved copy').click()
   await btn('Day plan').waitFor()
   assert.deepEqual(await store(), valid)
+  await dayHistoryAndIdle()
   assert.deepEqual(errors, [])
   console.log(
     'PASS: Stale edits never overwrite unseen changes and failed-schema recovery retains the valid backup',

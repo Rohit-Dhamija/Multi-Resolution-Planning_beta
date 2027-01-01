@@ -4,10 +4,12 @@ import { Check, Download, X } from 'lucide-react'
 import { iso, monthOf, planningDate, validDay } from './calendar.ts'
 import { ensureMonth, workingMonth } from './guidedEntry.ts'
 import type { Layer } from './horizons.ts'
-import { blank, type Workspace, type Page, type Plan } from './workspace.ts'
+import { blank, workspaceVersion, type Workspace, type Page, type Plan } from './workspace.ts'
 import { exportText, loadWorkspace, message, persist } from './portable.ts'
 import { ErrorLine, IconButton, PlannerContext } from './ui.tsx'
 import { Daily } from './Daily.tsx'
+import { DayUndo, type DayEdit } from './dayUndo.ts'
+import { useUndoShortcut } from './useUndoShortcut.ts'
 import { Plans } from './Plans.tsx'
 import { ExportDay, Files, Journal, Restore, ReviewAlerts, Reviews } from './Tools.tsx'
 import { Pomodoro } from './Pomodoro.tsx'
@@ -34,6 +36,11 @@ function App({ workspace }: { workspace: Workspace }) {
   const [docked, setDocked] = useState(false)
   const [page, setPage] = useState<Page>('vision')
   const [tour, setTour] = useState(false)
+  const [matrixOpen, setMatrixOpen] = useState(false)
+  function endTour() {
+    setTour(false)
+    setMatrixOpen(false)
+  }
   const [offerTheme, setOfferTheme] = useState(workspace.welcome)
   const startup = useWindowsStartup(workspace.welcome)
   const [selected, setSelected] = useState<Partial<Record<Layer, string>>>({})
@@ -45,6 +52,8 @@ function App({ workspace }: { workspace: Workspace }) {
   const [status, setStatus] = useState<Status>(initial.current ? 'Saved locally' : 'Local workspace')
   const [error, setError] = useState('')
   const [panel, open] = useState<Panel | null>(workspace.welcome ? 'guide' : null)
+  const freshSetup = initial.fresh && data.welcome && !error
+  const [exampleMonth, setExampleMonth] = useState<string>()
   const close = () => open(null)
   function finishGuide() {
     if (latest.current.welcome)
@@ -52,6 +61,10 @@ function App({ workspace }: { workspace: Workspace }) {
         w.welcome = false
       })
     close()
+  }
+  function restoreInstead() {
+    finishGuide()
+    open('files')
   }
   useEffect(() => {
     document.documentElement.dataset.theme = data.theme
@@ -63,10 +76,13 @@ function App({ workspace }: { workspace: Workspace }) {
       setDocked(false)
     }
   }, [docked, error])
-  const [toast, toastState] = useState<{ text: string; undo?: () => void }>()
+  const [dayHistory] = useState(() => new DayUndo())
+  const [toast, toastState] = useState<{ text: string; undo?: DayEdit; outline?: string }>()
   const scroller = useRef<HTMLElement>(null)
-  function notify(text: string, undo?: () => void) {
-    toastState({ text, undo })
+  function notify(text: string, undo?: DayEdit) {
+    // A move toast can still be clicked after navigation. Keep its stricter
+    // whole-outline guard, even when the keyboard history has been cleared.
+    toastState({ text, undo, outline: undo && JSON.stringify(latest.current.tasks) })
   }
   useEffect(() => {
     if (toast) {
@@ -74,14 +90,32 @@ function App({ workspace }: { workspace: Workspace }) {
       return () => clearTimeout(id)
     }
   }, [toast])
-  function edit(update: (next: Workspace) => void) {
+  function edit(update: (next: Workspace) => void, record = true) {
     const next = structuredClone(latest.current)
     update(next)
+    next.version = workspaceVersion(next, latest.current.version)
+    const entry =
+      record && page === 'daily' && !panel ? dayHistory.record(latest.current, next, date) : undefined
     dirty.current = true
     latest.current = next
     setStatus('Saving…')
     setData(next)
+    return entry
   }
+  function undo(entry: DayEdit, outline?: string) {
+    try {
+      edit((w) => {
+        if ((outline && JSON.stringify(w.tasks) !== outline) || !dayHistory.restore(w, entry))
+          throw Error('The outline changed. Your latest edits were kept.')
+      }, false)
+      toastState((current) => (current?.undo === entry ? undefined : current))
+    } catch (e) {
+      notify(message(e))
+    }
+  }
+  const last = page === 'daily' && !error && dayHistory.current
+  const undoDay = last ? () => undo(last) : undefined
+  useUndoShortcut(!!undoDay && !panel && !docked, () => undoDay?.())
   const save = useCallback(() => {
     if (!dirty.current) return true
     const err = persist(latest.current)
@@ -138,8 +172,12 @@ function App({ workspace }: { workspace: Workspace }) {
   }
   function navigate(p: Page, selection?: string) {
     if (p !== 'vision') setOfferTheme(false)
+    if (p !== 'daily') dayHistory.navigate()
     if (p === 'daily') {
-      if (selection && validDay(selection)) setDate(selection)
+      if (selection && validDay(selection)) {
+        if (selection !== date) dayHistory.navigate(selection)
+        setDate(selection)
+      }
     } else if (selection) setSelected((s) => ({ ...s, [p]: selection }))
     else if (
       p === 'monthly' &&
@@ -165,13 +203,19 @@ function App({ workspace }: { workspace: Workspace }) {
         return next
       })
     }
-    if (day) setDate(day)
+    if (day) {
+      dayHistory.navigate()
+      setDate(day)
+    }
+    // Use the original planning month, even if setup opened a different calendar.
+    if (freshSetup && (plans.length || day))
+      setExampleMonth(workspace.plans.find((p) => p.layer === 'monthly')?.calendarMonth)
     close()
     if (data.welcome) {
       navigate('vision')
       setTour(true)
     } else {
-      setTour(false)
+      endTour()
       navigate(plans[0]?.layer ?? (day ? 'daily' : page), plans[0]?.id ?? day)
     }
   }
@@ -186,13 +230,26 @@ function App({ workspace }: { workspace: Workspace }) {
         data.plans.find((p) => p.layer === page)!)
   return (
     <PlannerContext.Provider
-      value={{ now, clock, date, data, edit, navigate, notify, download, guide: () => open('guide') }}
+      value={{
+        now,
+        clock,
+        date,
+        data,
+        edit,
+        undoDay,
+        navigate,
+        notify,
+        download,
+        guide: () => open('guide'),
+      }}
     >
       <div className={`layout ${docked ? 'timer-docked' : ''}`}>
         <TopBar page={page} open={open} status={status} />
         {(tour || showTheme || showWindows) && !docked && !error && (
           <div className="planner-intro no-print">
-            {tour && <PlannerTour key={page} page={page} close={() => setTour(false)} />}
+            {tour && (
+              <PlannerTour key={page} page={page} openMatrix={() => setMatrixOpen(true)} close={endTour} />
+            )}
             {showTheme && <Appearance close={() => setOfferTheme(false)} />}
             {showWindows && <WindowsSetup startup={startup} invitation />}
           </div>
@@ -228,9 +285,21 @@ function App({ workspace }: { workspace: Workspace }) {
             <ReviewAlerts open={() => open('reviews')} paused={!!panel || !!tour || docked} />
             <div className={page === 'daily' ? 'day-canvas' : 'plan-canvas'}>
               {page === 'daily' ? (
-                <div className="day-content">
+                <div
+                  className="day-content"
+                  onFocus={(e) => {
+                    if (e.target.matches('textarea.note-ink, .hours-input input'))
+                      dayHistory.beginTyping(latest.current)
+                  }}
+                  onBlur={() => dayHistory.endTyping()}
+                >
                   <DayHeading open={open} />
-                  <Daily />
+                  <Daily
+                    tour={tour}
+                    matrixOpen={matrixOpen}
+                    setMatrixOpen={setMatrixOpen}
+                    openHistory={() => open('focus')}
+                  />
                 </div>
               ) : (
                 <Plans
@@ -238,6 +307,11 @@ function App({ workspace }: { workspace: Workspace }) {
                   layer={page}
                   plan={active!}
                   saveFailed={!!error}
+                  examples={
+                    exampleMonth
+                      ? { month: exampleMonth, dismiss: () => setExampleMonth(undefined) }
+                      : undefined
+                  }
                 />
               )}
               <Pomodoro visible={page === 'daily'} docked={docked} onDock={setDocked} canDock={!error} />
@@ -245,7 +319,12 @@ function App({ workspace }: { workspace: Workspace }) {
           </div>
         </main>
         {panel === 'guide' && (
-          <Guide firstRun={data.welcome} close={finishGuide} onComplete={completeSetup} />
+          <Guide
+            firstRun={data.welcome}
+            close={finishGuide}
+            onComplete={completeSetup}
+            onRestore={freshSetup ? restoreInstead : undefined}
+          />
         )}
         {panel === 'help' && (
           <Help
@@ -269,16 +348,7 @@ function App({ workspace }: { workspace: Workspace }) {
           <div className="toast" role="status">
             <Check />
             {toast.text}
-            {toast.undo && (
-              <button
-                onClick={() => {
-                  toast.undo?.()
-                  toastState(undefined)
-                }}
-              >
-                Undo
-              </button>
-            )}
+            {toast.undo && <button onClick={() => undo(toast.undo!, toast.outline)}>Undo</button>}
             <IconButton name="Dismiss message" onClick={() => toastState(undefined)}>
               <X />
             </IconButton>
@@ -295,7 +365,7 @@ function Boot() {
   function recover(w: Workspace) {
     const err = persist(w, 'recover')
     if (err) setError(err)
-    else setWorkspace(w)
+    else setWorkspace({ ...w, version: workspaceVersion(w, initial.version) })
     return err
   }
   if (workspace) return <App workspace={workspace} />

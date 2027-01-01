@@ -1,5 +1,5 @@
 import { useId, useMemo, useState, type KeyboardEvent } from 'react'
-import { ArrowRight, ChevronLeft, ChevronRight, Triangle } from 'lucide-react'
+import { ArrowRight, ChartNoAxesCombined, ChevronLeft, ChevronRight, Triangle } from 'lucide-react'
 import { dateLabel, longDate, monthLabel, pad, shortDate } from './calendar.ts'
 import { focusPlot, historyMonths, recentWeeks, type FocusEntry } from './focusHistory.ts'
 import { IconButton, Modal, usePlanner, type Close } from './ui.tsx'
@@ -14,17 +14,23 @@ function DayNote({ date }: { date: string }) {
   return <span className={`note-ink ${item?.noteColor ?? ''}`}>{item?.note.trim() || '—'}</span>
 }
 
-export function RecentDays() {
+export function RecentDays({ openHistory }: { openHistory: () => void }) {
   const { date, navigate } = usePlanner()
   const [open, setOpen] = useState(false)
   const weeks = useMemo(() => recentWeeks(date), [date])
   return (
     <section className="card recent-days">
-      <h2>
-        <button className="disclosure" aria-expanded={open} onClick={() => setOpen(!open)}>
-          <Triangle aria-hidden="true" /> Last 30 days
+      <header className="spread">
+        <h2>
+          <button className="disclosure" aria-expanded={open} onClick={() => setOpen(!open)}>
+            <Triangle aria-hidden="true" /> Last 30 days
+          </button>
+        </h2>
+        <button className="focus-history-link no-print" onClick={openHistory} title="Deep work history">
+          <ChartNoAxesCombined />
+          Deep work history
         </button>
-      </h2>
+      </header>
       {open && (
         <div className="recent-scroll" key={date}>
           <table aria-label={`Last 30 days through ${longDate(date)}`}>

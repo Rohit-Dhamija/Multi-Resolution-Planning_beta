@@ -2,7 +2,7 @@ import { useId, useState } from 'react'
 import { ChevronLeft, ChevronRight, Pencil, Trash2 } from 'lucide-react'
 import { iso, monthLabel, shiftMonth, validDay } from './calendar.ts'
 import { ensureMonth } from './guidedEntry.ts'
-import { namedGroup, rowGroup, visionNames } from './groups.ts'
+import { activitySuggestions, namedGroup, rowGroup } from './groups.ts'
 import { nextGroupColor, type GroupColor } from './groupColors.ts'
 import { GroupColors } from './GroupPicker.tsx'
 import { axisFor } from './horizons.ts'
@@ -28,13 +28,17 @@ export function GroupEditor({
 }) {
   const { data } = usePlanner()
   const list = useId()
-  const [goals] = useState(() =>
-    plan.layer === 'projects' ? visionNames(data).filter((goal) => !namedGroup(plan.groups ?? [], goal)) : [],
+  const [objectives] = useState(() =>
+    plan.layer === 'projects'
+      ? activitySuggestions(data.plans, 'vision').filter((g) => !namedGroup(plan.groups ?? [], g.name))
+      : [],
   )
+  const goals = [...new Set(objectives.map((g) => g.name))]
   const [name, setName] = useState(group?.name ?? '')
-  const [color, setColor] = useState<GroupColor>(() =>
-    group ? (group.color ?? 'blue') : nextGroupColor(plan.groups),
-  )
+  const [chosenColor, setColor] = useState<GroupColor>()
+  const matches = objectives.filter((g) => g.name === name.trim())
+  const inherited = matches.length === 1 ? matches[0].color : undefined
+  const color = chosenColor ?? (group ? (group.color ?? 'blue') : (inherited ?? nextGroupColor(plan.groups)))
   const [rows, choose] = useState(group?.rows ?? [])
   const clash = namedGroup(plan.groups ?? [], name)
   const duplicate = clash && clash.id !== group?.id && name.trim() !== group?.name
