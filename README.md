@@ -6,7 +6,9 @@ A personal planner for pursuing multiple ambitions without having to think about
 
 <img src="docs/images/offline.svg" alt="Works offline." height="24" align="texttop"> &nbsp;Your data is saved on your device. No account or internet connection required.
 
-**[Download for Windows](https://github.com/Rohit-Dhamija/Multi-Resolution-Planning_beta/releases/latest/download/Multi-Resolution-Planning-Setup-x64.exe)** · **[Download for Mac (experimental)](https://github.com/Rohit-Dhamija/Multi-Resolution-Planning_beta/releases/download/mac-experimental-1/Multi-Resolution-Planning.dmg)** · [Installation instructions](#download-and-install)
+**[Download for Windows](https://github.com/Rohit-Dhamija/Multi-Resolution-Planning_beta/releases/download/v2.0.0-rc.1/Multi-Resolution-Planning-Setup-x64.exe)** · **[Download for Mac (experimental)](https://github.com/Rohit-Dhamija/Multi-Resolution-Planning_beta/releases/download/v2.0.0-rc.1/Multi-Resolution-Planning.dmg)** · [Installation instructions](#download-and-install)
+
+**V2 beta (2.0.0-rc.1).** If you already use the planner, export a backup before testing. Saving a custom group color upgrades the workspace to a format that v1.0.0 cannot open. The four preset colors do not trigger this upgrade.
 
 ## The Core Idea — Varying Error Precision
 
@@ -47,14 +49,14 @@ After 16 months of personal use, turning the framework into all-in-one so anyone
 
 The installer is unsigned, so Windows may warn about an unknown publisher.
 
-1. [Download the installer](https://github.com/Rohit-Dhamija/Multi-Resolution-Planning_beta/releases/latest/download/Multi-Resolution-Planning-Setup-x64.exe) to your computer’s **Downloads** folder. Starting it from a network drive can be slow.
+1. [Download the installer](https://github.com/Rohit-Dhamija/Multi-Resolution-Planning_beta/releases/download/v2.0.0-rc.1/Multi-Resolution-Planning-Setup-x64.exe) to your computer’s **Downloads** folder. Starting it from a network drive can be slow.
 2. Open the downloaded file and follow the instructions. The planner opens after the first installation. You can reopen it from the Start menu.
 
 ### Mac (experimental)
 
 One download for Apple silicon and Intel Macs running macOS 13 or later. This build hasn’t been notarized by Apple, so macOS may block it on first launch.
 
-1. [Download the Mac disk image](https://github.com/Rohit-Dhamija/Multi-Resolution-Planning_beta/releases/download/mac-experimental-1/Multi-Resolution-Planning.dmg).
+1. [Download the Mac disk image](https://github.com/Rohit-Dhamija/Multi-Resolution-Planning_beta/releases/download/v2.0.0-rc.1/Multi-Resolution-Planning.dmg).
 2. Open `Multi-Resolution-Planning.dmg` and drag **Multi-Resolution Planning** onto **Applications**.
 3. Eject the disk image in Finder, then open the planner from **Applications**.
 

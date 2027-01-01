@@ -1,7 +1,7 @@
 {
   "name": "multi-resolution-planning",
   "productName": "Multi-Resolution Planning",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "description": "Offline multi-resolution planning and daily journal",
   "main": "electron/main.cjs",
