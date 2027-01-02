@@ -179,7 +179,7 @@ try {
   const after = await store()
   assert.deepEqual(after.snapshots[0], before)
   assert.match(after.plans[0].source, /\{85\}\{89\}/)
-  await click('Full screen')
+  await click('Full screen', main)
   await page.locator('.chart-expanded.reading').waitFor()
   await shot('fullscreen')
   // The header must stay opaque above the sticky label column, even when panned to the last month.
@@ -199,17 +199,18 @@ try {
   assert.ok(await page.locator('.snapshot').isVisible())
   await page.keyboard.press('Escape')
   await page.locator('.chart-expanded').waitFor({ state: 'detached' })
-  await main.locator('.timeline-scroll').focus()
+  await scroll.focus()
   await page.keyboard.press('Home')
   assert.equal(await scroll.evaluate((el) => el.scrollLeft), 0)
   await page.keyboard.press('End')
   assert.ok(await scroll.evaluate((el) => el.scrollLeft > 0))
+  // Position the editable timeline before measuring, so hover cannot count as the wheel scroll.
+  await scroll.hover()
   const beforeWheel = await page.locator('main').evaluate((el) => el.scrollTop)
-  await main.locator('.timeline-scroll').hover()
   await page.mouse.wheel(0, 500)
   await page.waitForFunction((y) => document.querySelector('main').scrollTop > y, beforeWheel)
   await shot('continuous-history')
-  assert.equal(await page.locator('.chart-card .mark').count(), 2)
+  assert.equal(await main.locator('.mark').count(), 2)
   assert.equal(await page.locator('.snapshot .mark').count(), 1)
   console.log(
     'PASS: white chart, horizontal pan, extend twice through 2033, automatic extension through May 2034, full screen, continuous wheel scroll with frozen snapshot',

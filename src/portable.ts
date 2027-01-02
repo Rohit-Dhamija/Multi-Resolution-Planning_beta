@@ -18,6 +18,34 @@ declare global {
 const key = 'multi-resolution-planning.workspace'
 const previous = `${key}.previous`
 const beforeUpgrade = `${key}.before-upgrade.5`
+// A display choice for this profile, never part of a workspace or backup.
+const examplesKey = 'multi-resolution-planning.ui.example-goals'
+export function rememberExamples(visible: boolean) {
+  try {
+    localStorage.setItem(examplesKey, visible ? 'shown' : 'hidden')
+  } catch {
+    // A full store may still allow removing a previously enabled preference.
+    if (!visible) {
+      try {
+        localStorage.removeItem(examplesKey)
+      } catch {
+        // Storage may be disabled. The in-memory toggle still works.
+      }
+    }
+  }
+}
+export function loadExamples(fresh: boolean) {
+  try {
+    const value = localStorage.getItem(examplesKey)
+    if (value !== null) return value === 'shown'
+  } catch {
+    return fresh
+  }
+  // A blank workspace autosaves even if the user closes the welcome prompt.
+  if (fresh) rememberExamples(true)
+  return fresh
+}
+
 let lastWebValue: string | null = null
 let webLoadError: string | undefined
 let profileVersion: number | undefined

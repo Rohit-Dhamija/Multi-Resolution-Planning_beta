@@ -32,7 +32,7 @@ Use Windows with NSIS 3. Put the directory containing `makensis.exe` on `PATH` a
 Build on a Mac with Xcode Command Line Tools and the system utilities `sips`, `iconutil`, `lipo`, `codesign` and `hdiutil`. The installer build needs both arm64 and x64 Electron distributions. It converts `assets/icon.png` to an ICNS icon, uses `@electron/packager`'s universal target and checks that the main executable contains both Apple silicon and Intel slices.
 
 - Output: `release/Multi-Resolution-Planning.dmg`. The image shows the app and the **Applications** shortcut. The bundled Electron runtime requires macOS 13 or later.
-- The app is ad-hoc signed, **not** Developer ID signed or notarized. A valid internal signature does not mean Gatekeeper will accept a browser download. See [first launch on Mac](../README.md#mac-experimental).
+- The app is ad-hoc signed, **not** Developer ID signed or notarized. A valid internal signature does not mean Gatekeeper will accept a browser download. See [first launch on Mac](../README.md#mac).
 - To update, export a backup, quit with **⌘Q** and replace the app in **Applications**. Removing the app leaves `~/Library/Application Support/MultiResolutionPlanning` intact.
 
 #### Checking a Mac candidate on GitHub

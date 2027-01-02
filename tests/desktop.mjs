@@ -68,10 +68,38 @@ async function close() {
     app = null
   }
 }
+async function restart() {
+  await close()
+  await launch()
+}
 const button = (name) => win.getByRole('button', { name, exact: true })
 const field = (name) => win.getByLabel(name, { exact: true })
 const saved = () => win.getByText('Saved locally', { exact: true }).waitFor()
 const storage = () => JSON.parse(fs.readFileSync(file, 'utf8'))
+async function expectExamples(visible) {
+  const chart = win.locator('.chart-card')
+  const examples = win.locator('.plan-examples')
+  await chart.waitFor()
+  if (!visible) return assert.equal(await examples.count(), 0)
+  await examples.waitFor()
+  const box = await examples.boundingBox()
+  assert.ok(box.y + box.height <= (await chart.boundingBox()).y, 'Examples belong above the editable chart')
+}
+async function toggleExamples(show) {
+  await saved()
+  const before = storage()
+  await button('Help').click()
+  assert.equal(await win.getByText('Windows startup & pinning').count(), 0)
+  const help = win.locator('dialog .help-start')
+  const see = help.getByRole('button', { name: /^See Example Goals/ })
+  const hide = help.getByRole('button', { name: /^Hide Example Goals/ })
+  await (show ? see : hide).click()
+  await (show ? hide : see).waitFor()
+  await button('Done').click()
+  await expectExamples(show)
+  await saved()
+  assert.deepEqual(storage(), before)
+}
 async function target(name) {
   // Supply a save-dialog choice outside the profile. Real preload/IPC and file writer still run.
   const out = path.join(base, name)
@@ -98,13 +126,34 @@ try {
   assert.match(alerts[4].body, /break/)
   console.log('PASS: only fixed planning and Pomodoro prompts reach the mock notification boundary')
   assert.equal(await win.title(), 'Multi-Resolution Planning')
+  await button('Not now').waitFor()
+  await expectExamples(true)
+  await saved()
+  const welcome = storage()
+  assert.equal(welcome.welcome, true)
+  await restart()
+  await button('Not now').waitFor()
+  await expectExamples(true)
+  assert.deepEqual(storage(), welcome)
   await button('Not now').click()
   await button('Keep light mode').click()
   assert.equal(await win.locator('.planner-intro').count(), 0)
-  await button('Help').click()
-  assert.equal(await win.getByText('Windows startup & pinning').count(), 0)
-  await button('Done').click()
+  await expectExamples(true)
+  await saved()
+  const skipped = storage()
+  for (const show of [false, true]) {
+    await toggleExamples(show)
+    for (const tab of ['Short-term projects', 'Monthly plan']) {
+      await button(tab).click()
+      await expectExamples(show)
+    }
+    await restart()
+    await expectExamples(show)
+    assert.deepEqual(storage(), skipped)
+  }
   await button('Day plan').click()
+  assert.equal(await win.locator('.plan-examples').count(), 0)
+  console.log('PASS: examples survive Welcome and Help changes across desktop restarts without editing plans')
   fs.mkdirSync('build', { recursive: true })
   const dateTime = await win.locator('.day-stepper time').getAttribute('datetime')
   const time = async (hhmm) => {
@@ -185,15 +234,17 @@ try {
   const zoom = () =>
     app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.getZoomLevel())
   const beforeZoom = await zoom()
-  await win.locator('.timeline-scroll').hover()
+  const editable = win.locator('.chart-card')
+  await editable.locator('.timeline-scroll').hover()
   await win.keyboard.down('Control')
   await win.mouse.wheel(0, -160)
   await win.keyboard.up('Control')
   await win.waitForFunction(
-    () => parseInt(document.querySelector('.zoom-controls button:nth-child(2)').textContent) > 100,
+    () =>
+      parseInt(document.querySelector('.chart-card .zoom-controls button:nth-child(2)').textContent) > 100,
   )
   assert.equal(await zoom(), beforeZoom)
-  await win.getByRole('button', { name: /Reset zoom/ }).click()
+  await editable.getByRole('button', { name: /Reset zoom/ }).click()
   await button('New task').click()
   await field('Activity name').fill('Demonstration')
   const editor = win.locator('dialog')
@@ -201,7 +252,7 @@ try {
   await field('Group name').fill('Practice sessions')
   await button('Violet').click()
   await button('Add activity').last().click()
-  await win.locator('.mark').first().waitFor()
+  await editable.locator('.mark').first().waitFor()
   const chart = await target('test.tex')
   await button('Export .tex').click()
   await saved()
@@ -288,6 +339,8 @@ try {
   const changed = storage()
   assert.equal(changed.days[day].note, 'After the backup')
   assert.equal(changed.tasks[0].hours, '2.75')
+  await button('Long-term vision').click()
+  await expectExamples(true)
   await openBackups()
   const chooseBackup = async (filename) => {
     const picker = win.waitForEvent('filechooser')
@@ -316,10 +369,12 @@ try {
   assert.deepEqual(storage(), changed)
   await button('Cancel').click()
   await button('Restore backup').waitFor()
+  await expectExamples(true)
   assert.deepEqual(storage(), changed)
   await chooseBackup(backup)
   await Promise.all([win.waitForEvent('domcontentloaded'), button('Replace workspace').click()])
   await button('New vision').waitFor()
+  await expectExamples(false)
   assert.deepEqual(storage(), exported)
   assert.deepEqual(
     JSON.parse(fs.readFileSync(path.join(profile, 'workspace.previous.json'), 'utf8')),
@@ -331,9 +386,9 @@ try {
     'Clear skies',
     'the editor must reopen the restored copy',
   )
-  await close()
-  await launch()
+  await restart()
   await button('Switch to light charts').waitFor()
+  await expectExamples(false)
   assert.deepEqual(storage(), exported)
   await button('Monthly plan').click()
   await button('Collapse group Practice sessions').first().waitFor()
@@ -346,6 +401,8 @@ try {
   console.log(
     'PASS: real desktop backup, invalid file rejection, cancel, confirmed restore and full equality after restart',
   )
+  // The legacy desktop workspace below predates the local examples preference.
+  await win.evaluate(() => localStorage.removeItem('multi-resolution-planning.ui.example-goals'))
   await field('Daily Note').fill('A final keystroke before closing')
   await win.evaluate(() => window.close())
   await win.waitForEvent('close', { timeout: 5000 }).catch(() => assert.ok(win.isClosed()))
@@ -372,6 +429,7 @@ try {
   const original = Buffer.from(JSON.stringify(legacy, null, 2) + '\r\n')
   fs.writeFileSync(file, original)
   await launch()
+  await expectExamples(false)
   await button('Day plan').click()
   await field('Desktop restart probe').waitFor()
   await field('Daily Note').fill('First edit after format upgrade')
@@ -400,6 +458,7 @@ try {
   await win.locator('dialog').getByRole('button', { name: 'Import plan', exact: true }).click()
   await saved()
   assert.equal(storage().plans[0].source, fs.readFileSync(chart, 'utf8'))
+  await toggleExamples(true)
   await button('Day plan').click()
   fs.mkdirSync('build', { recursive: true })
   await win.screenshot({ path: 'build/desktop.png' })
@@ -409,10 +468,15 @@ try {
   await button('Use previous saved copy').waitFor()
   assert.equal(fs.readFileSync(file, 'utf8'), '{corrupted on purpose')
   await button('Use previous saved copy').click()
+  await expectExamples(false)
   await button('Day plan').click()
   await field('Desktop restart probe').waitFor()
   assert.ok(fs.readdirSync(profile).some((n) => n.startsWith('workspace.damaged-')))
   assert.equal(storage().version, 4)
+  const recovered = storage()
+  await restart()
+  await expectExamples(false)
+  assert.deepEqual(storage(), recovered)
   await button('Short-term projects').click()
   await button('New project').click()
   await field('Group name').fill('Colour check')

@@ -210,9 +210,12 @@ function useChartTip() {
   useEffect(() => {
     if (!visible) return
     const dismiss = () => show(null)
-    window.addEventListener('scroll', dismiss, true)
+    // Keyboard focus may have just scrolled the chart into view below the examples.
+    // The tip already uses that new position; dismiss it only on subsequent scrolls.
+    const frame = requestAnimationFrame(() => window.addEventListener('scroll', dismiss, true))
     window.addEventListener('resize', dismiss)
     return () => {
+      cancelAnimationFrame(frame)
       window.removeEventListener('scroll', dismiss, true)
       window.removeEventListener('resize', dismiss)
     }

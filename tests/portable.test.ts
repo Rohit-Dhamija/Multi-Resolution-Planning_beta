@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
-import { loadWorkspace, persist } from '../src/portable.ts'
+import { loadExamples, loadWorkspace, persist, rememberExamples } from '../src/portable.ts'
 import { blank, decode } from '../src/workspace.ts'
 
 const key = 'multi-resolution-planning.workspace'
@@ -24,6 +24,36 @@ function browser(t: TestContext) {
   })
   return items
 }
+
+test('example visibility is a local preference independent of the workspace and its version', (t) => {
+  const items = browser(t)
+  const saved = JSON.stringify(blank('2027-01-01'))
+  items.set(key, saved)
+  assert.equal(loadExamples(loadWorkspace().fresh), false)
+  assert.deepEqual([...items], [[key, saved]])
+  items.clear()
+  assert.equal(loadExamples(loadWorkspace().fresh), true)
+  assert.equal(items.has(key), false)
+  items.set(key, saved)
+  assert.equal(loadExamples(loadWorkspace().fresh), true)
+  rememberExamples(false)
+  assert.equal(loadExamples(false), false)
+  rememberExamples(true)
+  assert.equal(loadExamples(false), true)
+  assert.equal(items.get(key), saved)
+  assert.equal(items.has(previous), false)
+})
+
+test('a blocked example preference falls back to the initial visibility without throwing', (t) => {
+  const denied = () => {
+    throw Error('Preference storage unavailable')
+  }
+  stub(t, 'localStorage', { getItem: denied, setItem: denied, removeItem: denied })
+  assert.equal(loadExamples(true), true)
+  assert.equal(loadExamples(false), false)
+  rememberExamples(false)
+  rememberExamples(true)
+})
 
 test('a missing browser primary pauses autosave until explicit recovery from the previous copy', (t) => {
   const items = browser(t)

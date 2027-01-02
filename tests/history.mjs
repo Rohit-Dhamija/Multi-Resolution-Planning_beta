@@ -31,7 +31,13 @@ try {
   )
   await p.goto(pathToFileURL(resolve('dist/index.html')).href)
   await p.getByRole('button', { name: 'Monthly plan', exact: true }).click()
-  assert.equal(await p.locator('.plans > .chart-card').count(), 1)
+  const chart = p.locator('.plans > .chart-card')
+  assert.equal(await chart.count(), 1)
+  assert.equal(
+    await p.locator('.plan-examples').count(),
+    0,
+    'Existing workspace without a preview preference',
+  )
   assert.equal(await p.locator('.inline-history .snapshot').count(), 3)
   assert.match(await p.locator('.snapshot .chart-caption').first().innerText(), /Feb 14, 2028/)
   await p.evaluate(() => document.fonts.ready)
@@ -49,10 +55,10 @@ try {
       .evaluateAll((rows) => rows.map((el) => getComputedStyle(el).backgroundColor))
   assert.deepEqual(await paper(), Array(3).fill('rgb(24, 24, 24)'))
   await p.screenshot({ path: 'build/history.png' })
-  await p.getByRole('button', { name: 'Full screen', exact: true }).click()
+  await chart.getByRole('button', { name: 'Full screen', exact: true }).click()
   const reader = p.locator('.chart-expanded.reading')
   await reader.waitFor()
-  await reader.locator('.chart-card .timeline-scroll').hover()
+  await chart.locator('.timeline-scroll').hover()
   await p.mouse.wheel(0, 630)
   await p.waitForFunction(() => document.querySelector('.chart-expanded').scrollTop > 400)
   assert.ok(

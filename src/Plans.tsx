@@ -268,8 +268,12 @@ function ExampleGroups({ layer, month, table, dismiss }: Examples & { layer: Lay
           <h2>Example groups</h2>
           <small>{figure.chart.caption.replace(' -- ', ' – ')} · Preview only, not saved</small>
         </div>
-        <button type="button" onClick={dismiss} title="Dismiss both examples from all three tabs">
-          <X /> Dismiss examples
+        <button
+          type="button"
+          onClick={dismiss}
+          title="Hide both examples on all three charts. Show them again in Help."
+        >
+          <X /> Hide Example Goals
         </button>
       </div>
       {table ? <ChartTable {...figure} /> : <Timeline {...figure} />}
@@ -579,6 +583,17 @@ export function Plans({
           )}
         </div>
       </div>
+      {examples && !expanded && mode !== 'source' && (
+        <ExampleGroups
+          layer={layer}
+          month={examples.month}
+          table={mode === 'table'}
+          dismiss={() => {
+            examples.dismiss()
+            jumpTo(heading.current)
+          }}
+        />
+      )}
       <section className="card chart-card">
         {reading && <h2 className="paper-title no-print">{plan.name} · Current</h2>}
         <div className="spread chart-title">
@@ -765,17 +780,6 @@ export function Plans({
         )}
       </section>
       {hint && <p className="hint chart-foot no-print">{hint}</p>}
-      {examples && !expanded && mode !== 'source' && (
-        <ExampleGroups
-          layer={layer}
-          month={examples.month}
-          table={mode === 'table'}
-          dismiss={() => {
-            examples.dismiss()
-            jumpTo(heading.current)
-          }}
-        />
-      )}
       <OtherSheets plan={plan} month={month} />
       <section className="history inline-history" aria-label="Planning history" ref={history} tabIndex={-1}>
         <Versions plan={plan} back={() => jumpTo(heading.current)} print={() => print(true)} />

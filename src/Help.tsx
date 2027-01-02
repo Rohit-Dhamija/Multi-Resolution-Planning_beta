@@ -7,6 +7,8 @@ import {
   ChartGantt,
   ChevronRight,
   Compass,
+  Eye,
+  EyeOff,
   HardDrive,
   ListChecks,
   Moon,
@@ -60,13 +62,13 @@ export function PlannerTour({ page, openMatrix, close }: Close & { page: Page; o
     } else if (step === 'carry') {
       document.querySelector('main')?.scrollTo({ top: 0 })
     } else {
-      // On a small screen the first entry can be below the controls or past
-      // the visible days. Reveal it without changing the user's saved zoom.
+      // Keep the preview label in sight when examples are shown. Otherwise
+      // reveal the first live entry without changing the user's saved zoom.
       const frame = requestAnimationFrame(() => {
         const first =
           step === 'daily'
             ? document.querySelector('.plan-body .task, .plan-body .meal-slot')
-            : document.querySelector('.chart-card .mark, .chart-card .no-row')
+            : document.querySelector('.plan-examples h2, .chart-card .mark, .chart-card .no-row')
         if (!first) return
         const below = first.getBoundingClientRect().bottom > window.innerHeight
         first.scrollIntoView({ block: below ? 'center' : 'nearest', inline: 'nearest' })
@@ -149,7 +151,16 @@ export function Help({
   open,
   replay,
   startup,
-}: Close & { open: (panel: Destination) => void; replay: () => void; startup: WindowsStartup }) {
+  examplesVisible,
+  toggleExamples,
+}: Close & {
+  open: (panel: Destination) => void
+  replay: () => void
+  startup: WindowsStartup
+  examplesVisible: boolean
+  toggleExamples: () => void
+}) {
+  const exampleAction = examplesVisible ? 'Hide Example Goals' : 'See Example Goals'
   return (
     <Modal title="Help" close={close} wide>
       <div className="help-start">
@@ -165,6 +176,13 @@ export function Help({
           <span>
             <strong>Guided setup</strong>
             <small>Start another goal in four steps</small>
+          </span>
+        </button>
+        <button onClick={toggleExamples}>
+          {examplesVisible ? <EyeOff /> : <Eye />}
+          <span>
+            <strong>{exampleAction}</strong>
+            <small>Preview on all three Gantt charts</small>
           </span>
         </button>
       </div>

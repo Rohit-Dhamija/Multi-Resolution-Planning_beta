@@ -5,7 +5,7 @@ import { iso, monthOf, planningDate, validDay } from './calendar.ts'
 import { ensureMonth, workingMonth } from './guidedEntry.ts'
 import type { Layer } from './horizons.ts'
 import { blank, workspaceVersion, type Workspace, type Page, type Plan } from './workspace.ts'
-import { exportText, loadWorkspace, message, persist } from './portable.ts'
+import { exportText, loadExamples, loadWorkspace, message, persist, rememberExamples } from './portable.ts'
 import { ErrorLine, IconButton, PlannerContext } from './ui.tsx'
 import { Daily } from './Daily.tsx'
 import { DayUndo, type DayEdit } from './dayUndo.ts'
@@ -28,6 +28,7 @@ import './pomodoro.css'
 import './theme.css'
 
 const initial = loadWorkspace()
+const examplesAtStartup = !initial.error && loadExamples(initial.fresh)
 
 function App({ workspace }: { workspace: Workspace }) {
   const [clock, setClock] = useState(() => new Date())
@@ -53,7 +54,14 @@ function App({ workspace }: { workspace: Workspace }) {
   const [error, setError] = useState('')
   const [panel, open] = useState<Panel | null>(workspace.welcome ? 'guide' : null)
   const freshSetup = initial.fresh && data.welcome && !error
-  const [exampleMonth, setExampleMonth] = useState<string>()
+  const [examplesVisible, setExamplesVisible] = useState(examplesAtStartup)
+  const exampleMonth = workspace.plans.find((p) => p.layer === 'monthly')?.calendarMonth ?? monthOf(now)
+  const revealExamples = useRef(false)
+  function toggleExamples() {
+    revealExamples.current = !examplesVisible
+    rememberExamples(!examplesVisible)
+    setExamplesVisible(!examplesVisible)
+  }
   const close = () => open(null)
   function finishGuide() {
     if (latest.current.welcome)
@@ -79,6 +87,12 @@ function App({ workspace }: { workspace: Workspace }) {
   const [dayHistory] = useState(() => new DayUndo())
   const [toast, toastState] = useState<{ text: string; undo?: DayEdit; outline?: string }>()
   const scroller = useRef<HTMLElement>(null)
+  useEffect(() => {
+    // Reveal a requested preview only after Help releases the background.
+    if (panel === 'help' || !revealExamples.current) return
+    revealExamples.current = false
+    if (!panel && scroller.current?.querySelector('.plan-examples')) scroller.current.scrollTop = 0
+  }, [panel])
   function notify(text: string, undo?: DayEdit) {
     // A move toast can still be clicked after navigation. Keep its stricter
     // whole-outline guard, even when the keyboard history has been cleared.
@@ -155,7 +169,10 @@ function App({ workspace }: { workspace: Workspace }) {
   function replace(next: Workspace) {
     if (!save()) return 'The current workspace did not save. Export it before restoring another.'
     const err = persist(next, 'restore')
-    if (!err) location.reload()
+    if (!err) {
+      rememberExamples(false)
+      location.reload()
+    }
     return err
   }
   function download(filename: string, text: string) {
@@ -207,9 +224,6 @@ function App({ workspace }: { workspace: Workspace }) {
       dayHistory.navigate()
       setDate(day)
     }
-    // Use the original planning month, even if setup opened a different calendar.
-    if (freshSetup && (plans.length || day))
-      setExampleMonth(workspace.plans.find((p) => p.layer === 'monthly')?.calendarMonth)
     close()
     if (data.welcome) {
       navigate('vision')
@@ -307,11 +321,7 @@ function App({ workspace }: { workspace: Workspace }) {
                   layer={page}
                   plan={active!}
                   saveFailed={!!error}
-                  examples={
-                    exampleMonth
-                      ? { month: exampleMonth, dismiss: () => setExampleMonth(undefined) }
-                      : undefined
-                  }
+                  examples={examplesVisible ? { month: exampleMonth, dismiss: toggleExamples } : undefined}
                 />
               )}
               <Pomodoro visible={page === 'daily'} docked={docked} onDock={setDocked} canDock={!error} />
@@ -331,6 +341,8 @@ function App({ workspace }: { workspace: Workspace }) {
             close={close}
             open={open}
             startup={startup}
+            examplesVisible={examplesVisible}
+            toggleExamples={toggleExamples}
             replay={() => {
               startup?.dismiss()
               close()
@@ -365,7 +377,10 @@ function Boot() {
   function recover(w: Workspace) {
     const err = persist(w, 'recover')
     if (err) setError(err)
-    else setWorkspace({ ...w, version: workspaceVersion(w, initial.version) })
+    else {
+      rememberExamples(false)
+      setWorkspace({ ...w, version: workspaceVersion(w, initial.version) })
+    }
     return err
   }
   if (workspace) return <App workspace={workspace} />
