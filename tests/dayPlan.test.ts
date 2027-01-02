@@ -16,8 +16,11 @@ import {
   originalPosition,
   planNextDay,
   remove,
+  reorderTask,
+  splitTask,
   sumHours,
   subtotal,
+  taskTimeSummary,
   beginDay,
 } from '../src/dayPlan.ts'
 import { DayUndo } from '../src/dayUndo.ts'
@@ -50,12 +53,18 @@ test('the release calendar starts in 2027, then follows real dates without chang
   assert.equal(w.tasks.length, 0)
 })
 
-test('duplicate keeps editable content, not logs, moved branches or rollover identities', () => {
+test('duplicate keeps editable content and exact logs, not moved branches or rollover identities', () => {
   const w = blank(day)
   const root = { ...makeTask(day, 'Session', 'toggle'), note: 'Materials', copiedFrom: 'prior', done: true }
+  root.folded = false
   const part = { ...makeBlock('Chapter', 'toggle'), note: 'First draft', folded: true }
   const past = { ...makeBlock('Moved'), moved: true, steps: [{ ...makeBlock('Old step'), hours: '1' }] }
-  part.steps.push({ ...makeBlock('Write'), hours: '0.25', done: true, copiedFrom: 'original' }, past)
+  part.steps.push(
+    { ...makeBlock('Write'), hours: '0.250', done: true, copiedFrom: 'original' },
+    past,
+    { ...makeBlock('Read'), hours: '0.00' },
+    { ...makeBlock('Reference', 'note'), title: ' Reference ' },
+  )
   root.steps.push(
     part,
     { ...makeBlock('Listen'), parallel: true },
@@ -65,27 +74,172 @@ test('duplicate keeps editable content, not logs, moved branches or rollover ide
   const before = structuredClone(w)
   assert.equal(duplicateTask(w, past.steps[0].id), undefined)
   assert.equal(duplicateTask(w, root.steps[2].id), undefined)
+  assert.equal(dayFocus(w, day).total, '1.25')
   const id = duplicateTask(w, root.id)
   const copy = w.tasks[1]
   assert.equal(copy.id, id)
   assert.equal(copy.note, 'Materials')
+  assert.equal(copy.folded, false)
   assert.equal(copy.steps[0].note, 'First draft')
+  assert.equal(copy.steps[0].folded, true)
   const rows = [...allBlocks([copy])]
   assert.deepEqual(
-    rows.map((b) => b.title),
-    ['Session', 'Chapter', 'Write', 'Listen', 'Meal'],
+    rows.map((b) => [b.title, b.kind, b.done, b.hours, b.parallel]),
+    [
+      ['Session', 'toggle', true, undefined, undefined],
+      ['Chapter', 'toggle', false, undefined, undefined],
+      ['Write', 'task', true, '0.250', undefined],
+      ['Read', 'task', false, '0.00', undefined],
+      [' Reference ', 'note', false, undefined, undefined],
+      ['Listen', 'task', false, undefined, true],
+      ['Meal', 'heading', false, undefined, undefined],
+    ],
   )
-  assert.ok(rows.every((b) => !b.done && !b.hours && !b.parallel && !b.moved && !b.copiedFrom && !b.meal))
-  assert.equal(dayFocus(w, day).total, '1.25')
+  assert.ok(rows.every((b) => !b.moved && !b.copiedFrom && !b.meal))
+  assert.equal(dayFocus(w, day).total, '1.5')
   assert.deepEqual(decode(JSON.stringify(w)), w) // also checks unique IDs throughout the tree
   const childId = duplicateTask(w, part.id)
   assert.deepEqual(
     root.steps.map((b) => b.id),
     [part.id, childId, ...before.tasks[0].steps.slice(1).map((b) => b.id)],
   )
+  assert.equal(dayFocus(w, day).total, '1.75')
   copy.steps[0].steps[0].title = 'Independent'
-  assert.equal(part.steps[0].title, 'Write')
+  copy.steps[0].steps[0].hours = '0.5'
+  assert.deepEqual(part, before.tasks[0].steps[0])
+  assert.equal(dayFocus(w, day).total, '2')
+})
+
+test('a duplicate counts independently, but Plan tomorrow still carries only unfinished work without logs', () => {
+  const w = blank(day)
+  const root = makeTask(day, 'Session', 'toggle')
+  root.steps.push(
+    { ...makeBlock('Read'), hours: '1' },
+    { ...makeBlock('Listen'), parallel: true },
+    { ...makeBlock('Write'), done: true },
+  )
+  w.tasks = [root]
+  const before = structuredClone(w)
+  duplicateTask(w, root.id)
+  const duplicated = structuredClone(w)
+  assert.equal(dayFocus(w, day).total, '2')
+  const history = new DayUndo()
+  const edit = history.record(before, w, day)!
+  assert.ok(history.restore(w, edit))
+  assert.deepEqual(w, before)
+  assert.ok(history.redo(w))
+  assert.deepEqual(w, duplicated)
+  assert.equal(planNextDay(w, day).added, 6)
+  assert.equal(planNextDay(w, day).added, 0)
+  const tomorrow = tasks(w, next)
+  assert.deepEqual(
+    [...allBlocks(tomorrow)].map((b) => b.copiedFrom),
+    [...allBlocks(duplicated.tasks)].filter((b) => !b.done).map((b) => b.id),
+  )
+  assert.ok([...allBlocks(tomorrow)].every((b) => !b.done && !b.hours && !b.parallel))
+  assert.equal(dayFocus(w, next).total, '')
+  assert.deepEqual(tasks(w, day), duplicated.tasks)
+  assert.deepEqual(decode(JSON.stringify(w)), w)
+})
+
+test('splitting the live title keeps the original branch and inserts a fresh sibling at either depth', () => {
+  const w = blank(day)
+  const root = { ...makeTask(day, 'Old', 'toggle'), note: 'Keep this', copiedFrom: 'prior', folded: true }
+  const child = { ...makeBlock('Logged'), hours: '1.5', done: true, note: 'Keep too' }
+  root.steps.push(child, makeBlock('Next step'))
+  const later = makeTask(day, 'Later')
+  w.tasks = [root, later]
+  const original = structuredClone(root)
+  const first = '  Read \u{1D400}'
+  const id = splitTask(w, root.id, `${first}Review  `, first.length)
+  assert.ok(id && id !== root.id)
+  assert.deepEqual(root, { ...original, title: first.trim() })
+  assert.deepEqual(w.tasks, [root, { ...makeTask(day, 'Review'), id }, later])
+
+  const stepId = splitTask(w, child.id, 'Plan   draft', 5)
+  assert.ok(stepId && stepId !== child.id)
+  assert.deepEqual(root.steps, [
+    { ...original.steps[0], title: 'Plan' },
+    { ...makeBlock('draft'), id: stepId },
+    original.steps[1],
+  ])
+  assert.equal(root.folded, true)
+  assert.equal(dayFocus(w, day).total, '1.5')
+  assert.deepEqual(decode(JSON.stringify(w)), w)
+})
+
+test('splitting does not save a partial edit at boundaries or on an ineligible row', () => {
+  const w = blank(day)
+  const root = makeTask('both', 'Old')
+  const past = { ...makeTask(day, 'Past'), moved: true, steps: [makeBlock('Logged')] }
+  const heading = makeTask(day, 'Section', 'heading')
+  w.tasks = [root, past, heading]
+  const before = structuredClone(w)
+  const title = '  AB  '
+  for (const caret of [-1, 0, 2, 2.5, 4, title.length, 10])
+    assert.equal(splitTask(w, root.id, title, caret), undefined)
+  assert.equal(splitTask(w, root.id, 'A\u{1D400}B', 2), undefined)
+  for (const id of ['missing', past.id, past.steps[0].id, heading.id])
+    assert.equal(splitTask(w, id, title, 3), undefined)
+  assert.deepEqual(w, before)
+})
+
+test('reorder swaps rendered matrix roots without shifting hidden tasks or other places', () => {
+  const w = blank(day)
+  const first = makeTask('both', 'First')
+  const hidden = { ...makeTask('both', 'Hidden'), done: true }
+  const other = makeTask(day, 'Other place')
+  const last = { ...makeTask('both', 'Last'), done: true, steps: [makeBlock('Pending')] }
+  w.tasks = [first, hidden, other, last]
+  const visible = () =>
+    tasks(w, 'both')
+      .filter(hasPendingWork)
+      .map((b) => b.id)
+  assert.equal(reorderTask(w, hidden.id, 1, visible()), false)
+  assert.equal(reorderTask(w, first.id, -1, visible()), false)
+  assert.equal(reorderTask(w, first.id, 1, visible()), true)
+  assert.deepEqual(w.tasks, [last, hidden, other, first])
+  assert.equal(reorderTask(w, first.id, -1, visible()), true)
+  assert.deepEqual(w.tasks, [first, hidden, other, last])
+})
+
+test('reorder keeps logged subtrees and provenance intact and never changes depth', () => {
+  const w = blank(day)
+  const parent = makeTask(day, 'Parent', 'toggle')
+  const a = { ...makeBlock('First'), done: true, hours: '0.25', copiedFrom: 'previous' }
+  const b = { ...makeBlock('Second'), steps: [{ ...makeBlock('Nested'), hours: '1' }] }
+  parent.steps.push(a, b)
+  w.tasks = [parent]
+  const before = structuredClone(parent)
+  assert.equal(reorderTask(w, a.id, 1, [a.id, b.steps[0].id]), false)
+  assert.equal(reorderTask(w, parent.id, 1, [parent.id, a.id]), false)
+  assert.equal(reorderTask(w, b.id, -1, [a.id, b.id]), true)
+  assert.deepEqual(parent, { ...before, steps: before.steps.reverse() })
   assert.equal(dayFocus(w, day).total, '1.25')
+})
+
+test('reorder cannot cross headings, meals or historical rows even if omitted from the supplied IDs', () => {
+  const w = blank(day)
+  beginDay(w, day)
+  const [lunch] = w.tasks
+  const a = makeTask(day, 'First')
+  const b = makeTask(day, 'Second')
+  const past = { ...makeTask(day, 'Past'), moved: true, steps: [makeBlock('One'), makeBlock('Two')] }
+  for (const barrier of [lunch, makeTask(day, 'Section', 'heading'), past]) {
+    w.tasks = [a, barrier, b]
+    const before = structuredClone(w)
+    const ids = w.tasks.map((t) => t.id)
+    assert.equal(reorderTask(w, a.id, 1, ids), false)
+    assert.equal(reorderTask(w, barrier.id, -1, ids), false)
+    assert.equal(reorderTask(w, b.id, -1, [a.id, b.id]), false)
+    assert.deepEqual(w, before)
+  }
+  const steps = past.steps.map((t) => t.id)
+  assert.equal(reorderTask(w, steps[0], 1, steps), false)
+  assert.deepEqual(
+    past.steps.map((t) => t.id),
+    steps,
+  )
 })
 
 test('indent uses visible siblings in this meal section and skips historical records', () => {
@@ -277,7 +431,27 @@ test('focus sums exact individual entries regardless of completion or collapsed 
   assert.equal(dayFocus(w, day).total, '1.25')
 })
 
-test('nested drag targets preserve children and reject cycles before modifying data', () => {
+test('time summary prefers numeric entries including zero over nested Parallel, without changing totals', () => {
+  const w = blank(day)
+  const root = makeTask(day, 'Parent')
+  const branch = { ...makeBlock('Branch'), folded: true }
+  branch.steps.push(makeBlock('Unrecorded'))
+  root.steps.push(branch)
+  w.tasks = [root]
+  assert.equal(taskTimeSummary(root), '– h')
+  branch.steps.push({ ...makeBlock('Listen'), done: true, parallel: true })
+  assert.equal(taskTimeSummary(root), 'Parallel')
+  assert.equal(subtotal(root), '')
+  assert.equal(dayFocus(w, day).total, '')
+  root.steps.push({ ...makeBlock('Zero'), hours: '0.00' })
+  assert.equal(taskTimeSummary(root), '0 h')
+  branch.steps.push({ ...makeBlock('Read'), hours: '1.25' }, { ...makeBlock('Write'), hours: '0.25' })
+  assert.equal(taskTimeSummary(root), '1.5 h')
+  assert.equal(subtotal(root), '1.5')
+  assert.equal(dayFocus(w, day).total, '1.5')
+})
+
+test('nested drag and paste targets preserve children and reject cycles before modifying data', () => {
   const w = blank(day)
   const root = makeTask('both', 'Start')
   w.tasks.push(root)
@@ -289,6 +463,10 @@ test('nested drag targets preserve children and reject cycles before modifying d
   assert.equal(child.kind, 'toggle')
   const before = JSON.stringify(w)
   assert.throws(() => move(w, root.id, { place: 'both', parent: nested.id }), /itself/)
+  for (const target of [child, nested]) {
+    const after = originalPosition(locate(w, target.id)!)
+    assert.throws(() => move(w, root.id, after), /itself/)
+  }
   assert.equal(JSON.stringify(w), before)
   move(w, root.id, { place: day })
   assert.equal(locate(w, nested.id)?.place, day)

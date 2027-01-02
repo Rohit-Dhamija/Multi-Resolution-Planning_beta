@@ -1,4 +1,6 @@
 import { addDayTask } from './dayActions.mjs'
+import { dayZoom } from './dayZoom.mjs'
+import { verticalBars } from './verticalBars.mjs'
 import { chromium } from 'playwright-core'
 import assert from 'node:assert/strict'
 import { mkdirSync } from 'node:fs'
@@ -208,7 +210,8 @@ try {
   await input('Activity name (optional)', dialog).fill('Independent')
   await btn('Save changes', dialog).click()
   await saved()
-  assert.equal((await store()).plans[0].source, copied.source.replace('{A}{6}', '{Independent}{6}'))
+  const renamed = (await store()).plans[0]
+  assert.equal(renamed.source, copied.source.replace('{A}{6}', '{Independent}{6}'))
   await page.keyboard.press('ControlOrMeta+z')
   await saved()
   assert.deepEqual((await store()).plans[0], copied)
@@ -216,11 +219,23 @@ try {
   await page.keyboard.press('ControlOrMeta+z')
   await saved()
   assert.deepEqual((await store()).plans[0], imported)
+  await page.keyboard.press('Control+y')
+  await saved()
+  assert.deepEqual((await store()).plans[0], copied)
+  await btn('Table', chart).click()
+  await btn('Redo chart edit', chart).click()
+  await saved()
+  assert.deepEqual((await store()).plans[0], renamed)
+  assert.ok(await btn('Redo chart edit', chart).isDisabled())
+  await btn('Undo chart edit', chart).click()
+  await btn('Undo chart edit', chart).click()
+  await btn('Timeline', chart).click()
   await chart.locator('.mark').first().click()
   await btn('Delete', dialog).click()
   await btn('Delete', dialog).click()
   await saved()
   assert.ok((await store()).plans[0].source.includes('\\ganttbar{A}{6}{10}'))
+  assert.ok(await btn('Redo chart edit', chart).isDisabled(), 'a new chart edit replaces the redo branch')
   await chart.locator('.chart-rows .chart-label').first().hover()
   await btn('Add interval to A', chart).click()
   await dialog.locator('select').first().selectOption('7')
@@ -248,6 +263,15 @@ try {
   await chart.locator('.cm-content').click()
   await page.keyboard.press('ControlOrMeta+End')
   await page.keyboard.insertText(' % saved')
+  await saved()
+  const draft = (await store()).plans[0]
+  assert.ok(draft.draft.endsWith(' % saved'))
+  await page.keyboard.press('ControlOrMeta+z')
+  await saved()
+  assert.equal((await store()).plans[0].draft, undefined)
+  await page.keyboard.press(process.platform === 'darwin' ? 'Meta+Shift+z' : 'Control+y')
+  await saved()
+  assert.deepEqual((await store()).plans[0], draft, 'CodeMirror owns redo while editing source')
   await page.keyboard.press('ControlOrMeta+Enter')
   await chart.locator('.cm-content').waitFor({ state: 'hidden' })
   await saved()
@@ -316,6 +340,8 @@ try {
   assert.equal(await preview.count(), 0, 'A missing primary file does not imply a fresh profile')
   assert.deepEqual(await store(), valid)
   await dayHistoryAndIdle()
+  await dayZoom(browser, url, key)
+  await verticalBars(browser, url, key)
   assert.deepEqual(errors, [])
   console.log(
     'PASS: Stale edits never overwrite unseen changes and failed-schema recovery retains the valid backup',

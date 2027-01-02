@@ -1,5 +1,6 @@
 import { addDayTask } from './dayActions.mjs'
 import { chromium } from 'playwright-core'
+import assert from 'node:assert/strict'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { createRequire } from 'node:module'
@@ -86,6 +87,46 @@ async function checkTheme(theme) {
   await audit('Interactive tour')
   await button('Skip tour').click()
   await audit('Day view')
+  const timer = page.getByRole('complementary', { name: 'Pomodoro' })
+  const question = button('2 Pomo = 1 hr?', timer)
+  const tip = timer.getByRole('tooltip')
+  assert.equal(await tip.count(), 0)
+  await question.hover()
+  await tip.hover()
+  await page.mouse.move(0, 0)
+  await tip.waitFor({ state: 'hidden' })
+  await button('Skip interval', timer).press('Tab')
+  await tip.waitFor()
+  assert.ok(await question.evaluate((el) => el.matches(':focus-visible')))
+  assert.equal(await question.getAttribute('aria-describedby'), await tip.getAttribute('id'))
+  assert.equal(
+    await tip.innerText(),
+    '2 × 25 minutes = 50 minutes of focus. You can log this manually as 1 hour of deep work. Not automatic.',
+  )
+  await audit('Pomodoro manual logging tip')
+  await page.keyboard.press('Escape')
+  await tip.waitFor({ state: 'hidden' })
+  await page.keyboard.press('Enter')
+  await tip.waitFor()
+  await page.keyboard.press('Tab')
+  await tip.waitFor({ state: 'hidden' })
+  assert.ok(await timer.getByRole('checkbox', { name: 'Auto-start' }).evaluate((el) => el.matches(':focus')))
+  assert.equal(await timer.getByRole('status').innerText(), '')
+
+  // Keep the rest of the accessibility pass on a hover-capable desktop.
+  const touch = await browser.newPage({ hasTouch: true, viewport: { width: 390, height: 844 } })
+  touch.setDefaultTimeout(8000)
+  await touch.goto(page.url())
+  await button('Not now', touch).tap()
+  await button(theme === 'dark' ? 'Switch to dark mode' : 'Keep light mode', touch).tap()
+  await button('Day plan', touch).tap()
+  const tapQuestion = button('2 Pomo = 1 hr?', touch)
+  await tapQuestion.tap()
+  await touch.getByRole('tooltip').waitFor()
+  await tapQuestion.tap()
+  await touch.getByRole('tooltip').waitFor({ state: 'hidden' })
+  await touch.close()
+
   await page.getByTitle('Choose a day', { exact: true }).click()
   await audit('Calendar')
   await button('Close', dialog).click()
@@ -104,6 +145,15 @@ async function checkTheme(theme) {
   await page.getByLabel('Deep work hours for Write the opening line').fill('0.5')
   await button('Write the opening line').click()
   await audit('Nested day plan with selected task')
+  await page.keyboard.press('ControlOrMeta+x')
+  await audit('Pending task move')
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Enter')
+  await page.getByLabel('Edit block title', { exact: true }).waitFor()
+  await audit('Inline task title')
+  await page.keyboard.press('Enter')
+  await page.getByLabel('New task title', { exact: true }).waitFor()
+  await audit('New sibling task')
   await page.keyboard.press('Escape')
   await page.locator('.focus-log').click()
   await audit('Focus details')

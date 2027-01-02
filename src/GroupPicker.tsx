@@ -65,6 +65,7 @@ export function GroupPicker({
   optional = false,
   label = 'Group',
   source = 'long-term vision',
+  suggestionHint = `This activity from your ${source} becomes a group here.`,
 }: {
   groups: PlanGroup[]
   goals?: Suggestion[]
@@ -73,6 +74,7 @@ export function GroupPicker({
   optional?: boolean
   label?: string
   source?: 'long-term vision' | 'short-term projects'
+  suggestionHint?: string
 }) {
   const id = useId()
   const suggested = goals.filter((goal) => !namedGroup(groups, goal.name))
@@ -143,7 +145,7 @@ export function GroupPicker({
           />
         </label>
       ) : draft ? (
-        <small>This activity from your {source} becomes a group here.</small>
+        <small>{suggestionHint}</small>
       ) : null}
       {draft && <GroupColors value={draft.color} change={(color) => change({ ...draft, color })} />}
     </div>

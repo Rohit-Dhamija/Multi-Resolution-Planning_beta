@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from 'react'
 import { Coffee, Pause, Pin, Play, RotateCcw, SkipForward, Timer as TimerIcon, PinOff } from 'lucide-react'
 import { advance, clockText, minutes, nextIfElapsed, playPause, ready, remaining } from './pomodoro.ts'
 import { IconButton, usePlanner } from './ui.tsx'
@@ -40,6 +40,45 @@ function Dial({ fraction }: { fraction: number }) {
   )
 }
 
+function LoggingTip() {
+  const id = useId()
+  const [open, setOpen] = useState<'hover' | 'focus' | 'tap' | null>(null)
+  useEffect(() => {
+    if (!open) return
+    // Hover can reveal the tip while keyboard focus is elsewhere.
+    function dismiss(e: KeyboardEvent) {
+      if (e.key === 'Escape' && !e.isComposing) setOpen(null)
+    }
+    document.addEventListener('keydown', dismiss)
+    return () => document.removeEventListener('keydown', dismiss)
+  }, [open])
+  return (
+    <div className="timer-tip" onPointerLeave={() => open === 'hover' && setOpen(null)}>
+      <button
+        type="button"
+        className="link"
+        aria-describedby={id}
+        onPointerEnter={(e) => {
+          if (e.pointerType !== 'touch' && !open) setOpen('hover')
+        }}
+        onFocus={(e) => {
+          if (e.currentTarget.matches(':focus-visible')) setOpen('focus')
+        }}
+        onBlur={() => setOpen(null)}
+        onClick={(e) => {
+          e.currentTarget.focus({ preventScroll: true })
+          setOpen(open === 'tap' ? null : 'tap')
+        }}
+      >
+        2 Pomo = 1 hr?
+      </button>
+      <span id={id} role="tooltip" hidden={!open}>
+        2 × 25 minutes = 50 minutes of focus. You can log this manually as 1 hour of deep work. Not automatic.
+      </span>
+    </div>
+  )
+}
+
 export function Pomodoro({ visible, docked, onDock, canDock }: Props) {
   const { notify } = usePlanner()
   const [timer, setTimer] = useState(() => ready())
@@ -57,16 +96,42 @@ export function Pomodoro({ visible, docked, onDock, canDock }: Props) {
   })
   const desktop = window.plannerDesktop
   const pin = useRef<HTMLButtonElement>(null)
+  const plan = useRef<{ top: number; width: number; height: number } | null>(null)
   function dock(on: boolean) {
+    const top = pin.current?.closest('main')?.scrollTop ?? 0
+    const width = innerWidth
+    const height = innerHeight
     if (desktop?.dockTimer?.(on)) {
+      if (on) plan.current = { top, width, height }
       onDock(on)
-      requestAnimationFrame(() => pin.current?.focus({ preventScroll: true }))
     } else notify('Could not change the timer window. Exit full screen and try again.')
   }
+  useLayoutEffect(() => {
+    const previous = plan.current
+    if (!previous) return
+    // Focus the relabelled button once, before the next Tab or click, not the native window.
+    pin.current?.focus({ preventScroll: true })
+    if (docked) return
+    plan.current = null
+    const main = pin.current?.closest('main')
+    if (!main || !previous.top) return
+    // Hiding the plan resets its scroll. Electron can restore size, zoom and maximization separately.
+    const controller = new AbortController()
+    const stop = () => controller.abort()
+    const restore = () => {
+      main.scrollTop = previous.top
+      if (innerWidth === previous.width && innerHeight === previous.height) stop()
+    }
+    window.addEventListener('resize', restore, { signal: controller.signal })
+    for (const event of ['pointerdown', 'wheel', 'keydown'])
+      window.addEventListener(event, stop, { signal: controller.signal, capture: true })
+    restore()
+    return stop
+  }, [docked])
   useEffect(() => {
     if (!docked) return
     function restore(e: KeyboardEvent) {
-      if (e.key === 'Escape') dock(false)
+      if (e.key === 'Escape' && !e.repeat && !e.defaultPrevented && !e.isComposing) dock(false)
     }
     document.addEventListener('keydown', restore)
     return () => document.removeEventListener('keydown', restore)
@@ -158,6 +223,7 @@ export function Pomodoro({ visible, docked, onDock, canDock }: Props) {
         <small title="Hours are entered manually. This timer never changes the daily total.">
           No hours logged automatically
         </small>
+        {!docked && <LoggingTip />}
       </div>
       <div className="timer-options">
         <label className="timer-auto" title="Start the next focus or break automatically this session">
@@ -173,6 +239,9 @@ export function Pomodoro({ visible, docked, onDock, canDock }: Props) {
             title={
               docked ? 'Return to planner · Esc' : 'Keep a narrow timer on top at the edge of the screen'
             }
+            onKeyDown={(e) => {
+              if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault()
+            }}
             onClick={() => dock(!docked)}
           >
             {docked ? (

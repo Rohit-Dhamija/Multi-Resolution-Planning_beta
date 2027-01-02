@@ -169,6 +169,11 @@
   gap: 6px;
   font-weight: 630;
 }
+/* Show the return target even when a pointer launched the switch. */
+.pomodoro .pin-timer:focus {
+  outline: 3px solid var(--tone);
+  outline-offset: 2px;
+}
 .pomodoro .pin-timer svg {
   width: 16px;
   height: 16px;
@@ -183,6 +188,33 @@
   font-size: 13px;
   font-weight: 600;
   margin-bottom: 5px;
+}
+.timer-tip {
+  position: relative;
+}
+.timer-tip button.link {
+  min-height: 24px;
+  padding: 2px 5px;
+  color: var(--muted);
+  font-size: 12px;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+.timer-tip [role='tooltip'] {
+  position: absolute;
+  z-index: 2;
+  right: 100%;
+  top: 50%;
+  translate: 0 -50%;
+  width: min(240px, 80vw);
+  padding: 10px 12px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  box-shadow: 0 4px 16px #102d2c24;
+  text-align: left;
+  text-wrap: pretty;
+  font-size: 13px;
 }
 @media screen and (min-width: 1151px) {
   main .content:has(.day-heading) {
@@ -223,6 +255,12 @@
     text-align: left;
     align-self: start;
   }
+  .timer-tip [role='tooltip'] {
+    left: 0;
+    right: auto;
+    top: 100%;
+    translate: none;
+  }
   .timer-options {
     margin-left: 18px;
   }
@@ -249,6 +287,10 @@
   }
   .timer-foot {
     text-align: center;
+  }
+  .timer-tip [role='tooltip'] {
+    left: 50%;
+    translate: -50% 0;
   }
   .timer-options {
     margin-left: 0;

@@ -6,9 +6,7 @@ A personal planner for pursuing multiple ambitions without having to think about
 
 <img src="docs/images/offline.svg" alt="Works offline." height="24" align="texttop"> &nbsp;Your data is saved on your device. No account or internet connection required.
 
-**[Download for Windows](https://github.com/Rohit-Dhamija/Multi-Resolution-Planning_beta/releases/download/v2.0.0-rc.2/Multi-Resolution-Planning-Setup-x64.exe)** · **[Download for Mac](https://github.com/Rohit-Dhamija/Multi-Resolution-Planning_beta/releases/download/v2.0.0-rc.2/Multi-Resolution-Planning.dmg)** · [Installation instructions](#download-and-install)
-
-**V2 beta (2.0.0-rc.2).** If you already use the planner, export a backup before testing. Saving a custom group color upgrades the workspace to a format that v1.0.0 cannot open. The four preset colors do not trigger this upgrade.
+**[Download for Windows](https://github.com/Rohit-Dhamija/Multi-Resolution-Planning_beta/releases/download/v2.0.0/Multi-Resolution-Planning-Setup-x64.exe)** · **[Download for Mac](https://github.com/Rohit-Dhamija/Multi-Resolution-Planning_beta/releases/download/v2.0.0/Multi-Resolution-Planning.dmg)** · [Installation instructions](#download-and-install)
 
 ## The Core Idea — Varying Error Precision
 
@@ -20,20 +18,23 @@ A week before your flight, that bus matters.
 
 <p align="center"><strong>Same destination. Increasing precision with time.</strong></p>
 
+Trace each daily task back to a monthly plan, a short-term project and, ultimately, a long-term vision.
+
+<img src="docs/images/planner-walkthrough.gif" width="100%" alt="Skill development goes from a long-term activity to a group of projects. A portfolio project leads to a monthly task. On January 1, a task moves from the matrix to the Day plan, is logged for 2 hours and checked off. Plan tomorrow copies only unfinished work to January 2, when another task is added.">
+
 ## How It Started
 
 The challenge was familiar: focusing on one task is difficult when other unfinished tasks keep hitting the back of the mind.
 
 The idea came from connecting two dots:
 
-<!-- Link the McMaster project to its public write-up once available. -->
 <p align="center">
-  <strong>Varying Error Precision</strong><br>
-  <em>(internship project on Multi-Model Predictive Control at McMaster)</em><br>
-  ＋<br>
+  <strong><a href="https://rohit-dhamija.github.io/mcmaster/">Varying Error Precision</a></strong><br>
+  <em>(Internship project on Multi-Model Predictive Control at McMaster)</em><br>
+  <img src="docs/images/plus.svg" width="32" height="36" alt="Plus"><br>
   <strong><a href="https://www.youtube.com/watch?v=7xenaODYgLY">Brian Tracy on time management</a></strong><br>
   <em>(Who <a href="https://www.legacy.com/legacy/notable-deaths/brian-tracy">sadly passed away</a> in November 2026.)</em><br>
-  ↓<br>
+  <img src="docs/images/down.svg" width="32" height="40" alt="Leads to"><br>
   <strong>Multi-Resolution Planning</strong>
 </p>
 
@@ -41,7 +42,7 @@ The idea came from connecting two dots:
 
 The framework was developed in September 2025, starting with four browser tabs across Notion and Overleaf. Over time, it grew to include the Eisenhower Matrix and the Pomodoro Technique.
 
-After 16 months of personal use, turning the framework into all-in-one so anyone could try it without having to recreate the setup.
+After 16 months of personal use, the framework became an all-in-one tool so anyone could try it without having to recreate the setup.
 
 ## Download and install
 
@@ -49,14 +50,14 @@ After 16 months of personal use, turning the framework into all-in-one so anyone
 
 The installer is unsigned, so Windows may warn about an unknown publisher.
 
-1. [Download the installer](https://github.com/Rohit-Dhamija/Multi-Resolution-Planning_beta/releases/download/v2.0.0-rc.2/Multi-Resolution-Planning-Setup-x64.exe) to your computer’s **Downloads** folder. Starting it from a network drive can be slow.
+1. [Download the installer](https://github.com/Rohit-Dhamija/Multi-Resolution-Planning_beta/releases/download/v2.0.0/Multi-Resolution-Planning-Setup-x64.exe) to your computer’s **Downloads** folder. Starting it from a network drive can be slow.
 2. Open the downloaded file and follow the instructions. The planner opens after the first installation. You can reopen it from the Start menu.
 
 ### Mac
 
 One download for Apple silicon and Intel Macs running macOS 13 or later. This build hasn’t been notarized by Apple, so macOS may block it on first launch.
 
-1. [Download the Mac disk image](https://github.com/Rohit-Dhamija/Multi-Resolution-Planning_beta/releases/download/v2.0.0-rc.2/Multi-Resolution-Planning.dmg).
+1. [Download the Mac disk image](https://github.com/Rohit-Dhamija/Multi-Resolution-Planning_beta/releases/download/v2.0.0/Multi-Resolution-Planning.dmg).
 2. Open `Multi-Resolution-Planning.dmg` and drag **Multi-Resolution Planning** onto **Applications**.
 3. Eject the disk image in Finder, then open the planner from **Applications**.
 

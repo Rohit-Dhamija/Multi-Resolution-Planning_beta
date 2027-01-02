@@ -76,6 +76,21 @@ const button = (name) => win.getByRole('button', { name, exact: true })
 const field = (name) => win.getByLabel(name, { exact: true })
 const saved = () => win.getByText('Saved locally', { exact: true }).waitFor()
 const storage = () => JSON.parse(fs.readFileSync(file, 'utf8'))
+async function ctrlWheel(target, deltaY) {
+  await target.hover()
+  await win.keyboard.down('Control')
+  await win.mouse.wheel(0, deltaY)
+  await win.keyboard.up('Control')
+}
+// Playwright's page keyboard bypasses Electron's before-input-event for global zoom.
+const resetWindowZoom = () =>
+  app.evaluate(({ BrowserWindow }) => {
+    const w = BrowserWindow.getAllWindows()[0]
+    w.focus()
+    const modifiers = [process.platform === 'darwin' ? 'meta' : 'control']
+    w.webContents.setZoomLevel(1)
+    for (const type of ['keyDown', 'keyUp']) w.webContents.sendInputEvent({ type, keyCode: '0', modifiers })
+  })
 async function expectExamples(visible) {
   const chart = win.locator('.chart-card')
   const examples = win.locator('.plan-examples')
@@ -160,18 +175,111 @@ try {
     await win.clock.setFixedTime(new Date(`${dateTime}T${hhmm}:00`))
     await win.evaluate(() => window.dispatchEvent(new Event('focus')))
   }
-  await time('08:00')
+  const expectToggle = async (docked) => {
+    await win.waitForFunction((on) => (on ? innerWidth < 300 : innerWidth > 650), docked)
+    const name = docked ? 'Back to plan' : 'Pin timer'
+    assert.ok(
+      await button(name).evaluate((el) => {
+        const style = getComputedStyle(el)
+        return (
+          document.activeElement === el && style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) > 0
+        )
+      }),
+      `${name} must have actual, visible focus without a Tab`,
+    )
+  }
+  const windowState = () =>
+    app.evaluate(({ BrowserWindow }) => {
+      const w = BrowserWindow.getAllWindows()[0]
+      return {
+        bounds: w.getBounds(),
+        minimum: w.getMinimumSize(),
+        maximized: w.isMaximized(),
+        zoom: w.webContents.getZoomLevel(),
+        pinned: w.isAlwaysOnTop(),
+      }
+    })
+  const progress = () =>
+    win.locator('.timer-face').evaluate((el) => ({
+      time: el.querySelector('[role=timer]').textContent,
+      arc: el.querySelector('[stroke-dasharray]').getAttribute('stroke-dasharray'),
+      state: el.querySelector('small').textContent,
+    }))
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(960, 620))
+  await win.waitForFunction(() => innerWidth <= 960)
+  const dayScale = () => win.locator('.plan-card').evaluate((el) => Number(getComputedStyle(el).zoom))
+  const initialBytes = fs.readFileSync(file)
+  const initialWindow = await windowState()
+  assert.equal(await dayScale(), 1)
+  await ctrlWheel(win.locator('.plan-card'), -160)
+  await win.waitForFunction(() => Number(getComputedStyle(document.querySelector('.plan-card')).zoom) > 1)
+  const enlarged = await dayScale()
+  assert.equal((await windowState()).zoom, initialWindow.zoom)
+  assert.deepEqual(fs.readFileSync(file), initialBytes)
+  await time('07:59')
   await button('Start focus').click()
+  await time('08:00')
+  await win.getByText('24:00', { exact: true }).waitFor()
+  const running = await progress()
+  const normal = await windowState()
+  const top = await win.locator('main').evaluate((el) => {
+    el.scrollTop = 50
+    return el.scrollTop
+  })
+  assert.ok(top > 0)
+  await button('Pin timer').click()
+  await expectToggle(true)
+  assert.deepEqual(await progress(), running)
+  // Use real keyboard input, not locator.press(), which would focus the target for us.
+  await win.keyboard.down('Enter')
+  await expectToggle(false)
+  await win.keyboard.down('Enter') // held key must not immediately re-pin
+  await win.keyboard.up('Enter')
+  await expectToggle(false)
+  assert.deepEqual(await windowState(), normal)
+  assert.equal(await win.locator('main').evaluate((el) => el.scrollTop), top)
+  await win.keyboard.press('Space')
+  await expectToggle(true)
+  await win.keyboard.press('Shift+Tab')
+  const autoStart = win.getByRole('checkbox', { name: 'Auto-start', exact: true })
+  assert.ok(await autoStart.evaluate((el) => document.activeElement === el))
+  await win.keyboard.press('Tab')
+  await expectToggle(true)
+  await win.keyboard.press('Shift+Tab')
+  await win.keyboard.press('Escape')
+  await expectToggle(false)
+  const ratio = await win.evaluate(() => devicePixelRatio)
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomLevel(1))
+  await win.waitForFunction((ratio) => devicePixelRatio > ratio, ratio)
+  const zoomed = await windowState()
+  const zoomedTop = await button('Pin timer').evaluate((el) => {
+    el.scrollIntoView({ block: 'center' })
+    return el.closest('main').scrollTop
+  })
+  await win.keyboard.press('Enter')
+  await expectToggle(true)
+  assert.equal((await windowState()).zoom, 0)
+  await win.keyboard.press('Space')
+  await expectToggle(false)
+  await win.waitForFunction((top) => document.querySelector('main').scrollTop === top, zoomedTop)
+  assert.deepEqual(await windowState(), zoomed)
+  assert.equal(await dayScale(), enlarged)
+  assert.deepEqual(await progress(), running)
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomLevel(0))
+  await win.waitForFunction((ratio) => devicePixelRatio === ratio, ratio)
+  console.log(
+    'PASS: click, Enter, Space and Escape preserve Pomodoro focus, scroll, progress and window state',
+  )
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].maximize())
   await win.waitForFunction(() => innerWidth > 1000)
+  const maximized = await windowState()
   await button('Pin timer').click()
-  await win.waitForFunction(() => innerWidth < 300)
+  await expectToggle(true)
   assert.equal(
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isAlwaysOnTop()),
     true,
   )
   await button('Pause focus').click()
-  const autoStart = win.getByRole('checkbox', { name: 'Auto-start', exact: true })
   assert.equal(await autoStart.isChecked(), false)
   assert.ok((await autoStart.boundingBox()).y < (await button('Back to plan').boundingBox()).y)
   await autoStart.check()
@@ -188,7 +296,9 @@ try {
   await button('Skip interval').click()
   await button('Start break').waitFor()
   await button('Back to plan').click()
-  await win.waitForFunction(() => innerWidth > 650)
+  await win.waitForFunction(() => innerWidth > 1000)
+  await expectToggle(false)
+  assert.deepEqual(await windowState(), maximized)
   assert.equal(
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isAlwaysOnTop()),
     false,
@@ -212,7 +322,7 @@ try {
   const duplicate = storage().tasks[1]
   assert.equal(duplicate.title, logged[0].title)
   assert.notEqual(duplicate.id, logged[0].id)
-  assert.equal(duplicate.hours, undefined)
+  assert.equal(duplicate.hours, '1.25')
   assert.equal(duplicate.copiedFrom, undefined)
   assert.equal(duplicate.place, logged[0].place)
   await win.keyboard.press('ControlOrMeta+z')
@@ -233,18 +343,40 @@ try {
   await button('Switch to dark charts').click()
   const zoom = () =>
     app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.getZoomLevel())
+  await saved()
   const beforeZoom = await zoom()
+  const beforeOverview = fs.readFileSync(file)
   const editable = win.locator('.chart-card')
-  await editable.locator('.timeline-scroll').hover()
-  await win.keyboard.down('Control')
-  await win.mouse.wheel(0, -160)
-  await win.keyboard.up('Control')
+  const axis = editable.getByRole('button', { name: /Reset zoom/ })
+  const iconWidth = async () => (await editable.locator('.toggle-fullscreen').boundingBox()).width
+  const normalWidth = await iconWidth()
+  await ctrlWheel(editable.locator('.timeline-nav'), 160)
   await win.waitForFunction(
-    () =>
-      parseInt(document.querySelector('.chart-card .zoom-controls button:nth-child(2)').textContent) > 100,
+    (width) => document.querySelector('.toggle-fullscreen').getBoundingClientRect().width < width,
+    normalWidth,
   )
-  assert.equal(await zoom(), beforeZoom)
-  await editable.getByRole('button', { name: /Reset zoom/ }).click()
+  const shrunk = await iconWidth()
+  const zoomInside = async (card) => {
+    await ctrlWheel(card.locator('.timeline-scroll'), -160)
+    await card.getByRole('button', { name: /Reset zoom · 1[1-9]\d%/ }).waitFor()
+    assert.equal(await iconWidth(), shrunk)
+    assert.equal(await zoom(), beforeZoom)
+  }
+  await zoomInside(win.locator('.plan-examples'))
+  assert.equal(await axis.innerText(), '100%')
+  await saved()
+  assert.deepEqual(fs.readFileSync(file), beforeOverview)
+  await zoomInside(editable)
+  const dateZoom = await axis.innerText()
+  await resetWindowZoom()
+  await win.waitForFunction(
+    (width) => document.querySelector('.toggle-fullscreen').getBoundingClientRect().width === width,
+    normalWidth,
+  )
+  assert.equal(await zoom(), 0)
+  assert.equal(await axis.innerText(), dateZoom)
+  await axis.click()
+  console.log('PASS: native Ctrl+wheel separates the overview, example, editable timeline and window zoom')
   await button('New task').click()
   await field('Activity name').fill('Demonstration')
   const editor = win.locator('dialog')
@@ -302,6 +434,7 @@ try {
   await win.locator('.chart-expanded').waitFor({ state: 'detached' })
   await win.waitForFunction(() => !document.fullscreenElement)
   await button('Day plan').click()
+  assert.equal(await dayScale(), enlarged, 'Chart reset must leave Day zoom alone')
   if (process.platform === 'darwin')
     console.log('Native transitions:', await app.evaluate(() => globalThis.transitions))
   const html = await target('phone.html')
@@ -396,7 +529,12 @@ try {
   await button('Day plan').click()
   assert.equal(await field('Daily Note').inputValue(), 'Clear skies')
   assert.equal(await field('Daily Note color').inputValue(), 'blue')
+  assert.equal(await dayScale(), enlarged)
+  await resetWindowZoom()
+  await win.waitForFunction(() => Number(getComputedStyle(document.querySelector('.plan-card')).zoom) === 1)
+  assert.equal(await zoom(), 0)
   assert.equal(await field('Deep work hours for Desktop restart probe').inputValue(), '1.25')
+  console.log('PASS: Day zoom survives docking, restore and restart; Ctrl/Cmd+0 resets both scales')
   assert.deepEqual(storage(), exported)
   console.log(
     'PASS: real desktop backup, invalid file rejection, cancel, confirmed restore and full equality after restart',

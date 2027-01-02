@@ -59,6 +59,7 @@ export type Operations = {
   place: (b: Bar, start: number, end: number) => void
   placeRule: (rule: Rule, slot: number) => void
   move: (row: number, dir: -1 | 1) => void
+  swap: (row: number, target: number) => void
   append: (b: Bar) => void
   remove: (b: Bar) => void
   today: () => void
@@ -204,6 +205,11 @@ function lanesFor(row: Bar[]) {
   }
   return lanes
 }
+// DOMRects and pointer coordinates include the overview zoom. Scroll offsets
+// and CSS lengths don't. Older browsers lack the cumulative zoom property.
+function cssScale(el: HTMLElement) {
+  return el.currentCSSZoom || Number(getComputedStyle(el).getPropertyValue('--plan-scale')) || 1
+}
 function useChartTip() {
   const [tip, show] = useState<CSSProperties | null>(null)
   const visible = tip !== null
@@ -223,6 +229,8 @@ function useChartTip() {
   function tooltip(target: HTMLElement, x?: number) {
     const r = target.getBoundingClientRect()
     show({
+      // A fixed tip is placed and clamped in viewport pixels, not paper pixels.
+      zoom: 1 / cssScale(target),
       left: Math.max(12, Math.min(innerWidth - 248, (x ?? r.left + r.width / 2) - 118)),
       ...(r.top > 108 ? { bottom: innerHeight - r.top + 8 } : { top: r.bottom + 8 }),
     })
@@ -232,25 +240,75 @@ function useChartTip() {
 function Mark({ bounds, units, axis, ops, bar, label }: { bar: Bar; label: string } & Figure) {
   const [span, preview] = useState<[number, number] | null>(null)
   const { tip, show, tooltip } = useChartTip()
-  const drag = useRef<{ x: number; step: number; what: string; result?: [number, number] } | null>(null)
+  const drag = useRef<{
+    x: number
+    step: number
+    what: string
+    pointer: number
+    row: HTMLElement
+    controller: AbortController
+    result?: [number, number]
+    vertical?: boolean
+    target?: HTMLElement
+  } | null>(null)
   const dragged = useRef(false)
   const [start, end] = span ?? [bar.start, bar.end]
   const dates = range(axis, { start, end })
   const value = dates + (bar.progress !== undefined ? ` · ${bar.progress}%` : '')
   const name = bar.label || label
   function down(e: PointerEvent<HTMLButtonElement>) {
-    if (!ops || e.button !== 0) return
+    if (!ops || !e.isPrimary || e.button !== 0 || drag.current) return
+    const controller = new AbortController()
     dragged.current = false
     drag.current = {
       x: e.clientX,
       step: e.currentTarget.parentElement!.getBoundingClientRect().width / units,
       what: (e.target as HTMLElement).dataset.handle ?? 'move',
+      pointer: e.pointerId,
+      row: e.currentTarget.closest<HTMLElement>('[data-chart-row]')!,
+      controller,
     }
     e.currentTarget.setPointerCapture(e.pointerId)
+    window.addEventListener(
+      'keydown',
+      (event) => {
+        if (event.key !== 'Escape') return
+        event.preventDefault()
+        finish(false)
+      },
+      { capture: true, signal: controller.signal },
+    )
+    window.addEventListener('blur', () => finish(false), { signal: controller.signal })
   }
+  useLayoutEffect(() => () => finish(false), [bar])
   function motion(e: PointerEvent<HTMLButtonElement>) {
     const d = drag.current
-    if (!d) return
+    if (!d || d.pointer !== e.pointerId) return
+    if (d.what === 'move') {
+      const rect = d.row.getBoundingClientRect()
+      // Once the bar leaves its row, never turn sideways drift into a date edit.
+      if (d.vertical || e.clientY < rect.top || e.clientY >= rect.bottom) {
+        d.vertical = true
+        preview(null)
+        show(null)
+        const target = document
+          .elementsFromPoint(e.clientX, e.clientY)
+          .find(
+            (el): el is HTMLElement =>
+              el instanceof HTMLElement &&
+              el.hasAttribute('data-chart-row') &&
+              el !== d.row &&
+              el.parentElement === d.row.parentElement &&
+              !el.classList.contains('divider'),
+          )
+        if (d.target !== target) {
+          d.target?.removeAttribute('data-swap-target')
+          d.target = target
+          target?.setAttribute('data-swap-target', '')
+        }
+        return
+      }
+    }
     const n = Math.round((e.clientX - d.x) / d.step)
     if (!n && !d.result) return
     // Keep the whole interval when moving a clipped bar. Don't let a drag
@@ -268,13 +326,20 @@ function Mark({ bounds, units, axis, ops, bar, label }: { bar: Bar; label: strin
     tooltip(e.currentTarget, e.clientX)
   }
   function finish(commit: boolean) {
-    const result = drag.current?.result
+    const d = drag.current
+    if (!d) return
     drag.current = null
+    d.controller.abort()
+    d.target?.removeAttribute('data-swap-target')
+    dragged.current = !commit || !!d.vertical || !!d.result
+    if (!dragged.current) return
     preview(null)
-    if (result) {
-      dragged.current = true
-      show(null)
-      if (commit && (result[0] !== bar.start || result[1] !== bar.end)) ops?.place(bar, ...result)
+    show(null)
+    if (!commit) return
+    if (d.vertical) {
+      if (d.target) ops?.swap(Number(d.row.dataset.chartRow), Number(d.target.dataset.chartRow))
+    } else if (d.result && (d.result[0] !== bar.start || d.result[1] !== bar.end)) {
+      ops?.place(bar, ...d.result)
     }
   }
   const mark = visibleInterval({ start, end, progress: bar.progress }, bounds)
@@ -284,7 +349,8 @@ function Mark({ bounds, units, axis, ops, bar, label }: { bar: Bar; label: strin
     <button
       type="button"
       className={`mark ${span ? 'moving' : ''}`}
-      style={{ left: pct(mark.left), width: pct(mark.width) }}
+      // The default pressed-button filter would anchor the fixed tip to the dragged bar.
+      style={{ left: pct(mark.left), width: pct(mark.width), filter: 'none' }}
       aria-label={`${name} · ${value}`}
       aria-disabled={!ops}
       onFocus={(e) => tooltip(e.currentTarget)}
@@ -298,8 +364,17 @@ function Mark({ bounds, units, axis, ops, bar, label }: { bar: Bar; label: strin
       }}
       onPointerDown={down}
       onPointerMove={motion}
-      onPointerUp={() => finish(true)}
-      onPointerCancel={() => finish(false)}
+      onPointerUp={(e) => {
+        if (drag.current?.pointer !== e.pointerId) return
+        motion(e)
+        finish(true)
+      }}
+      onPointerCancel={(e) => {
+        if (drag.current?.pointer === e.pointerId) finish(false)
+      }}
+      onLostPointerCapture={(e) => {
+        if (drag.current?.pointer === e.pointerId) finish(false)
+      }}
       onClick={(e) => {
         if (!dragged.current || e.detail === 0) ops?.editBar(bar)
         dragged.current = false
@@ -328,7 +403,8 @@ function Mark({ bounds, units, axis, ops, bar, label }: { bar: Bar; label: strin
 function geometry(el: HTMLElement, units: number) {
   const { left, width } = el.querySelector('.chart-headers')!.getBoundingClientRect()
   const frozen = el.querySelector('.chart-head .chart-label')!.getBoundingClientRect().width
-  return { left, width, step: width / units, available: el.clientWidth - frozen }
+  const frame = el.getBoundingClientRect()
+  return { left, width, step: width / units, available: frame.width - frozen, frame, scale: cssScale(el) }
 }
 function panKeys(e: KeyboardEvent<HTMLDivElement>, units: number) {
   if (e.ctrlKey || e.metaKey || e.altKey) return
@@ -337,7 +413,8 @@ function panKeys(e: KeyboardEvent<HTMLDivElement>, units: number) {
   if (e.key === 'Home') el.scrollLeft = 0
   else if (e.key === 'End') el.scrollLeft = el.scrollWidth
   else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-    el.scrollLeft += (e.key === 'ArrowLeft' ? -1 : 1) * geometry(el, units).step
+    const { step, scale } = geometry(el, units)
+    el.scrollLeft += (e.key === 'ArrowLeft' ? -1 : 1) * (step / scale)
   } else return
   e.preventDefault()
 }
@@ -375,9 +452,9 @@ function PanControls({
     const next = clampZoom(value)
     if (next === zoom) return
     const el = scroll.current!
-    const { left, width, available } = geometry(el, units)
-    const from = left + el.scrollLeft
-    const to = Math.min(left + width, from + available)
+    const { left, width, available, frame } = geometry(el, units)
+    const from = Math.max(left, frame.right - available)
+    const to = Math.min(left + width, frame.right)
     const x = pointer !== undefined && pointer >= from && pointer <= to ? pointer : (from + to) / 2
     if (width) anchor.current = { fraction: (x - left) / width, x }
     saveViewport({ ...viewport, zoom: next })
@@ -392,14 +469,14 @@ function PanControls({
     if (e.ctrlKey) {
       // Don't hand off to page zoom, even at the chart's zoom limits.
       e.preventDefault()
-      if (!delta) return
+      if (!delta || e.buttons || el.matches(':active')) return
       const scale = Math.exp((-Math.sign(delta) * Math.min(160, Math.abs(delta))) / 450)
       const next = Math.round(zoom * scale)
       changeZoom(next === zoom ? zoom - Math.sign(delta) : next, e.clientX)
     } else if (e.shiftKey && !e.metaKey && !e.deltaX && delta && el.clientWidth < el.scrollWidth) {
       // Native trackpad deltaX still pans. Ordinary wheels scroll the document.
       e.preventDefault()
-      el.scrollLeft += delta
+      el.scrollLeft += e.deltaMode === 0 ? delta / cssScale(el) : delta
     }
   })
   useLayoutEffect(() => {
@@ -410,15 +487,15 @@ function PanControls({
       el.scrollLeft = edge.current === 'start' ? 0 : el.scrollWidth
     } else if (anchor.current) {
       // Use the new rendered width, including fit-to-paper and reader sizing.
-      const { left, width } = geometry(el, units)
+      const { left, width, frame, scale } = geometry(el, units)
       const drift = left + anchor.current.fraction * width - anchor.current.x
       const paper = el.querySelector('.timeline')!.getBoundingClientRect()
-      const space = el.clientWidth - paper.width
+      const space = frame.width - paper.width
       if (space > 0.5) {
         // When zooming out past fit, use the free margin instead of scrollLeft.
-        const margin = paper.left - el.getBoundingClientRect().left - drift
+        const margin = paper.left - frame.left - drift
         el.style.setProperty('--alignment', String(Math.max(0, Math.min(1, margin / space))))
-      } else el.scrollLeft += drift
+      } else el.scrollLeft += drift / scale
     }
     edge.current = null
     anchor.current = null
@@ -426,21 +503,18 @@ function PanControls({
   }, [scroll, scrollToEnd, first, last, units, zoom])
   useEffect(() => {
     const el = scroll.current!
-    const root = el.parentElement!
     const handle = (e: WheelEvent) => wheel(e)
-    root.addEventListener('wheel', handle, { passive: false })
+    el.addEventListener('wheel', handle, { passive: false })
     const measure = () => {
-      const { step, available } = geometry(el, units)
+      const { step, available, frame, scale } = geometry(el, units)
       if (!step) return
-      setPitch(Math.max(1, Math.floor(step)))
-      const previous = el.scrollLeft > 0.5,
-        next = el.scrollLeft + el.clientWidth < el.scrollWidth - 0.5
-      // scrollWidth and clientWidth round independently. At the far edge
-      // use the actual paper width or we can report an extra month.
-      const left =
-        previous && !next
-          ? el.querySelector('.timeline')!.getBoundingClientRect().width - el.getBoundingClientRect().width
-          : Math.max(0, el.scrollLeft)
+      setPitch(Math.max(1, Math.floor(step / scale)))
+      // The scroller and paper can round their edges independently. Allow a
+      // rendered pixel at the far end and use the exact width for the dates.
+      const paper = el.querySelector('.timeline')!.getBoundingClientRect()
+      const previous = el.scrollLeft > 0,
+        next = paper.right > frame.right + 1
+      const left = previous && !next ? paper.width - frame.width : Math.max(0, frame.left - paper.left)
       const start = previous ? Math.min(last, first + Math.floor((left + 0.5) / step)) : first
       const end = next
         ? Math.max(start, Math.min(last, first + Math.ceil((left + available - 0.5) / step) - 1))
@@ -459,13 +533,13 @@ function PanControls({
     return () => {
       resize.disconnect()
       el.removeEventListener('scroll', measure)
-      root.removeEventListener('wheel', handle)
+      el.removeEventListener('wheel', handle)
     }
   }, [scroll, first, last, units, setPitch])
   function pan(direction: number) {
     const el = scroll.current!
-    const { step, available } = geometry(el, units)
-    el.scrollLeft += direction * Math.max(1, Math.floor((available * 0.8) / step)) * step
+    const { step, available, scale } = geometry(el, units)
+    el.scrollLeft += direction * Math.max(1, Math.floor((available * 0.8) / step)) * (step / scale)
   }
   const overflow = visible.previous || visible.next
   const trimmed = !!(viewport.start || viewport.end)
@@ -587,7 +661,7 @@ function PanControls({
                 <MousePointerClick /> Click to edit
               </span>
               <span>
-                <GripVertical /> Drag to move
+                <GripVertical /> Drag to move or swap rows
               </span>
               <span>
                 <MoveHorizontal /> Pull edges to resize
@@ -787,15 +861,47 @@ function GuideLines({ guides, units, pitch }: GuideProps) {
   )
 }
 function GuideLabels({ guides, units, pitch }: GuideProps) {
+  const labels = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    if (!labels.current) return
+    const buttons = [...labels.current.querySelectorAll('button')]
+    function place() {
+      // Measure after formatting and edge clamping. Sort only the measurements:
+      // moving a button in the DOM would break focus and pointer capture mid-drag.
+      const intervals = buttons.map((button) => {
+        const { left, right } = button.getBoundingClientRect()
+        return { left, right, wrapper: button.parentElement! }
+      })
+      const ends: number[] = []
+      for (const { left, right, wrapper } of intervals.sort((a, b) => a.left - b.left)) {
+        let row = ends.findIndex((end) => end <= left)
+        if (row < 0) row = ends.length
+        ends[row] = right
+        wrapper.style.gridRowStart = String(row + 1)
+      }
+    }
+    place()
+    const resize = new ResizeObserver(place)
+    for (const button of buttons) {
+      resize.observe(button) // Font changes can resize the text without moving the anchor.
+      resize.observe(button.parentElement!) // Resizing the axis can do the reverse.
+    }
+    // Print can change both widths without a resize callback before the page is captured.
+    const print = window.matchMedia('print')
+    print.addEventListener('change', place)
+    return () => {
+      resize.disconnect()
+      print.removeEventListener('change', place)
+    }
+  }, [guides, units, pitch])
   if (!guides.some((g) => g.rule.label)) return null
   return (
     <div className="chart-row guide-row">
       <div className="chart-label" />
-      <div className="guide-labels chart-key">
+      <div className="guide-labels chart-key" ref={labels}>
         {guides.map(({ rule, at, button }, i) => {
           if (!rule.label) return null
-          // Reserve columns on both sides. CSS grid flows intersecting labels
-          // onto fresh lines and keeps each anchor attached to its own slot.
+          // Columns constrain wrapping and position, not which row the caption occupies.
           const radius = Math.ceil(Math.min(130, (rule.label.length + 1) * 6) / pitch)
           // At the start or end, shift the label's space inwards instead of
           // losing half of it (notably TODAY in January on a compact chart).
@@ -969,7 +1075,7 @@ function ActivityRow({
   const title = rowTitle(row, name)
   const lanes = lanesFor(row)
   return (
-    <div className={`chart-row ${divider ? 'divider' : ''}`}>
+    <div className={`chart-row ${divider ? 'divider' : ''}`} data-chart-row={index}>
       <div className="chart-label" title={name}>
         {ops && !divider ? (
           <button type="button" className="row-title" aria-label={name} onClick={() => ops.editBar(row[0])}>

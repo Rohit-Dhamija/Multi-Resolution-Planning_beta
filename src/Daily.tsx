@@ -1,21 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
-import {
-  CalendarPlus,
-  CheckCheck,
-  ChevronRight,
-  Focus,
-  Grid2X2,
-  NotebookPen,
-  Triangle,
-  Undo2,
-} from 'lucide-react'
+import { CalendarPlus, CheckCheck, ChevronRight, Focus, Grid2X2, NotebookPen, Triangle } from 'lucide-react'
 import { longDate, shiftDay, shortDate, validDay } from './calendar.ts'
 import { beginDay, dayFocus, hasPendingWork, planNextDay } from './dayPlan.ts'
 import { journalDay, matrixLabels, quadrants, type Quadrant } from './workspace.ts'
-import { BlockEditor, BlockList, DropZone, HoursInput, type EditorState } from './Blocks.tsx'
+import { BlockEditor, BlockList, DropZone, HoursInput, TaskClipboard, type EditorState } from './Blocks.tsx'
 import { RecentDays } from './FocusHistory.tsx'
 import { NoteColor } from './NoteColor.tsx'
-import { IconButton, Modal, usePlanner, type Close } from './ui.tsx'
+import { HistoryButtons, Modal, usePlanner, type Close } from './ui.tsx'
 
 function FocusLog({ close }: Close) {
   const { date, data, edit } = usePlanner()
@@ -194,7 +185,7 @@ export function Daily({
   setMatrixOpen: (open: boolean) => void
   openHistory: () => void
 }) {
-  const { data, date, edit, undoDay } = usePlanner()
+  const { data, date, edit, undoDay, redoDay } = usePlanner()
   const [editor, setEditor] = useState<EditorState | null>(null)
   const [focus, setFocus] = useState(false)
   const matrix = useMatrixTimeout(matrixOpen && !tour && !editor, setMatrixOpen)
@@ -239,104 +230,108 @@ export function Daily({
     </div>
   ) : null
   return (
-    <div className="daily-grid">
-      <div className="daily-column">
-        <section ref={matrix} className="card matrix">
-          <header className="section-title">
-            <h2>{disclosure('matrix', 'Eisenhower matrix', <Grid2X2 />)}</h2>
-            <small>
-              Shared across days{matrixOpen && ' (Closes automatically after 5 minutes of inactivity)'}
-            </small>
-          </header>
-          {/* Hide rather than unmount: a quick entry can still be in progress after five minutes. */}
-          <div hidden={!matrixOpen}>
-            <div className="quadrants">
-              {quadrants.map((q) => {
-                const tasks = data.tasks.filter((t) => t.place === q && (showDone || hasPendingWork(t)))
-                return (
-                  <DropZone key={q} className={`quadrant ${q}`} place={q}>
-                    <h3>{disclosure(q, matrixLabels[q])}</h3>
-                    {!closed[q] && <BlockList items={tasks} target={{ place: q }} open={setEditor} />}
-                  </DropZone>
-                )
-              })}
+    <TaskClipboard>
+      <div className="daily-grid">
+        <div className="daily-column">
+          <section ref={matrix} className="card matrix">
+            <header className="section-title">
+              <h2>{disclosure('matrix', 'Eisenhower matrix', <Grid2X2 />)}</h2>
+              <small>
+                Shared across days{matrixOpen && ' (Closes automatically after 5 minutes of inactivity)'}
+              </small>
+            </header>
+            {/* Hide rather than unmount: a quick entry can still be in progress after five minutes. */}
+            <div hidden={!matrixOpen}>
+              <div className="quadrants">
+                {quadrants.map((q) => {
+                  const tasks = data.tasks.filter((t) => t.place === q && (showDone || hasPendingWork(t)))
+                  return (
+                    <DropZone key={q} className={`quadrant ${q}`} place={q}>
+                      <h3>{disclosure(q, matrixLabels[q])}</h3>
+                      {!closed[q] && (
+                        <BlockList
+                          items={tasks}
+                          target={{ place: q }}
+                          open={setEditor}
+                          filterDone={!showDone}
+                        />
+                      )}
+                    </DropZone>
+                  )
+                })}
+              </div>
+              <div className="matrix-help no-print">
+                <p className="hint">Drag a task into the day plan. Expand a row to add subtasks.</p>
+                {!!done && (
+                  <button className="link" aria-pressed={showDone} onClick={() => toggleDone(!showDone)}>
+                    <CheckCheck />
+                    {showDone ? 'Hide completed' : `Completed (${done})`}
+                  </button>
+                )}
+              </div>
             </div>
-            <div className="matrix-help no-print">
-              <p className="hint">Drag a task into the day plan. Expand a row to add subtasks.</p>
-              {!!done && (
-                <button className="link" aria-pressed={showDone} onClick={() => toggleDone(!showDone)}>
-                  <CheckCheck />
-                  {showDone ? 'Hide completed' : `Completed (${done})`}
-                </button>
-              )}
-            </div>
-          </div>
-        </section>
-        <RecentDays openHistory={openHistory} />
-      </div>
-      <div className="daily-column">
-        <DropZone place={date} className="card plan-card">
-          <header className="section-title">
-            <h2>{disclosure('day', 'Day plan')}</h2>
-            <IconButton
-              className="no-print"
-              name="Undo day edit"
-              disabled={!undoDay}
-              onClick={() => undoDay?.()}
+          </section>
+          <RecentDays openHistory={openHistory} />
+        </div>
+        <div className="daily-column">
+          <DropZone place={date} className="card plan-card">
+            <header className="section-title">
+              <h2>{disclosure('day', 'Day plan')}</h2>
+              <HistoryButtons scope="day" undo={undoDay} redo={redoDay} />
+            </header>
+            {!closed.day && (
+              <div className="plan-body">
+                <BlockList key={date} items={items} target={{ place: date }} open={setEditor} empty={empty} />
+              </div>
+            )}
+          </DropZone>
+          <section className="card reflection">
+            <header className="spread">
+              <h2>{disclosure('notes', 'Daily Note', <NotebookPen />)}</h2>
+              <NoteColor date={date} current={ink} />
+            </header>
+            {!closed.notes && (
+              <textarea
+                className={`note-ink ${ink}`}
+                aria-label="Daily Note"
+                value={day?.note ?? ''}
+                rows={1}
+                placeholder="Summarize your day in one or two words"
+                onChange={(e) => {
+                  const text = e.target.value
+                  edit((w) => {
+                    if (text.trim()) beginDay(w, date)
+                    const entry = journalDay(w, date)
+                    if (!entry.note && !entry.noteColor && text) entry.noteColor = 'red'
+                    entry.note = text
+                  })
+                }}
+              />
+            )}
+            <button
+              className="focus-log"
+              type="button"
+              onClick={() => setFocus(true)}
+              title="View and log deep work hours"
             >
-              <Undo2 />
-            </IconButton>
-          </header>
-          {!closed.day && (
-            <div className="plan-body">
-              <BlockList key={date} items={items} target={{ place: date }} open={setEditor} empty={empty} />
-            </div>
-          )}
-        </DropZone>
-        <section className="card reflection">
-          <header className="spread">
-            <h2>{disclosure('notes', 'Daily Note', <NotebookPen />)}</h2>
-            <NoteColor date={date} current={ink} />
-          </header>
-          {!closed.notes && (
-            <textarea
-              className={`note-ink ${ink}`}
-              aria-label="Daily Note"
-              value={day?.note ?? ''}
-              rows={1}
-              placeholder="Summarize your day in one or two words"
-              onChange={(e) => {
-                const text = e.target.value
-                edit((w) => {
-                  if (text.trim()) beginDay(w, date)
-                  const entry = journalDay(w, date)
-                  if (!entry.note && !entry.noteColor && text) entry.noteColor = 'red'
-                  entry.note = text
-                })
-              }}
-            />
-          )}
-          <button
-            className="focus-log"
-            type="button"
-            onClick={() => setFocus(true)}
-            title="View and log deep work hours"
-          >
-            <Focus />
-            <strong>Deep work hours</strong>
-            <span className="grow" />
-            <span aria-live="polite" className="hours-total">
-              {total || '0'} <span>h</span>
-            </span>
-            <ChevronRight />
-          </button>
-          {Number(total) > 24 && (
-            <p className="error-line">Check the task entries. This day exceeds 24 hours.</p>
-          )}
-        </section>
+              <Focus />
+              <strong>Deep work hours</strong>
+              <span className="grow" />
+              <span aria-live="polite" className="hours-total">
+                {total || '0'} <span>h</span>
+              </span>
+              <ChevronRight />
+            </button>
+            {Number(total) > 24 && (
+              <p className="error-line">Check the task entries. This day exceeds 24 hours.</p>
+            )}
+          </section>
+        </div>
+        {editor && (
+          <BlockEditor state={editor} showCompletedMatrix={showDone} close={() => setEditor(null)} />
+        )}
+        {focus && <FocusLog close={() => setFocus(false)} />}
       </div>
-      {editor && <BlockEditor state={editor} showCompletedMatrix={showDone} close={() => setEditor(null)} />}
-      {focus && <FocusLog close={() => setFocus(false)} />}
-    </div>
+    </TaskClipboard>
   )
 }

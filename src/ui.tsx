@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useId, useRef, type ReactNode } from 'react'
-import { AlertTriangle, X } from 'lucide-react'
+import { AlertTriangle, Redo2, Undo2, X } from 'lucide-react'
 import type { Page, Workspace } from './workspace.ts'
 import type { DayEdit } from './dayUndo.ts'
 
@@ -7,6 +7,7 @@ export type AppContext = {
   data: Workspace
   edit: (action: (next: Workspace) => void) => DayEdit | undefined
   undoDay?: () => void
+  redoDay?: () => void
   notify: (text: string, undo?: DayEdit) => void
   download: (name: string, text: string) => boolean
   clock: Date
@@ -85,6 +86,26 @@ export function IconButton({
     >
       {children}
     </button>
+  )
+}
+export function HistoryButtons({
+  scope,
+  undo,
+  redo,
+}: {
+  scope: 'day' | 'chart'
+  undo?: () => void
+  redo?: () => void
+}) {
+  return (
+    <div className="actions no-print">
+      <IconButton name={`Undo ${scope} edit`} disabled={!undo} onClick={() => undo?.()}>
+        <Undo2 />
+      </IconButton>
+      <IconButton name={`Redo ${scope} edit`} disabled={!redo} onClick={() => redo?.()}>
+        <Redo2 />
+      </IconButton>
+    </div>
   )
 }
 export function ErrorLine({ error }: { error?: string }) {

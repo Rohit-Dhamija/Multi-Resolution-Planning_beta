@@ -86,7 +86,50 @@
     box-shadow: 0 5px 24px #0005;
   }
 
-  /* Day outline. */
+  /* Keep the card's content width for Day zoom queries. Only the header
+     extends into its side padding. */
+  .daily-grid .plan-card {
+    --plan-inset: 19px;
+    --plan-header: #f7e9c3;
+    --plan-title: #634709;
+    padding: 0 var(--plan-inset);
+    background: #fffbf2;
+    border-color: #cfb37b;
+  }
+  [data-theme='dark'] .plan-card {
+    --plan-header: #544932;
+    --plan-title: #ffe3ac;
+    background: #30312e;
+    border-color: #827659;
+  }
+  .plan-card > .section-title {
+    background: var(--plan-header);
+    margin: 0 calc(-1 * var(--plan-inset));
+    padding: 10px var(--plan-inset);
+    border-radius: calc(var(--radius) - 1px) calc(var(--radius) - 1px) 0 0;
+  }
+  .plan-card > .section-title:only-child {
+    border-radius: calc(var(--radius) - 1px);
+  }
+  .plan-card > .section-title .disclosure {
+    color: var(--plan-title);
+  }
+  .plan-card > .plan-body {
+    padding-block: 10px 15px;
+  }
+  @media (max-width: 1150px) {
+    .daily-grid .plan-card {
+      --plan-inset: 15px;
+    }
+  }
+  @media (max-width: 480px) {
+    .daily-grid .plan-card {
+      --plan-inset: 13px;
+    }
+    .plan-card > .plan-body {
+      padding-bottom: 12px;
+    }
+  }
   [data-theme='dark'] .quick:focus-within,
   [data-theme='dark'] :is(.task-details, .quadrant) .quick:focus-within {
     background: var(--field);
@@ -160,10 +203,15 @@
     --stripe: #25473c;
     --key: #a1e6c4;
   }
+  .quadrant.urgent {
+    --bg: #f6f1fb;
+    --stripe: #e9dff5;
+    --key: #5c4081;
+  }
   [data-theme='dark'] .quadrant.urgent {
-    --bg: #332d20;
-    --stripe: #483b23;
-    --key: #f6d590;
+    --bg: #30283d;
+    --stripe: #45365b;
+    --key: #dec3ff;
   }
   [data-theme='dark'] .quadrant.neither {
     --bg: #292b2d;

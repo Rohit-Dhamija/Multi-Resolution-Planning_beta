@@ -270,7 +270,8 @@ function openWindow() {
       return
     const step = { '+': 1, '=': 1, '-': -1, _: -1, 0: 0 }[input.key]
     if (typeof step !== 'number') return
-    event.preventDefault()
+    // Let the Day view observe Ctrl/Cmd+0 to reset its local scale too.
+    if (step !== 0) event.preventDefault()
     contents.setZoomLevel(step === 0 ? 0 : contents.getZoomLevel() + step)
   })
   bindDesktop(win)

@@ -23,7 +23,6 @@ import {
   Printer,
   Settings2,
   TableProperties,
-  Undo2,
   X,
 } from 'lucide-react'
 import { iso, monthLabel, shortDate } from './calendar.ts'
@@ -33,6 +32,7 @@ import {
   labelContinuation,
   parseTex,
   removeBar,
+  swapRows,
   todaySetting,
   updateBar,
   updateRule,
@@ -65,7 +65,14 @@ import {
   SaveSnapshot,
   type Change,
 } from './PlanDialogs.tsx'
-import { Confirm, ErrorLine, IconButton, Modal, usePlanner } from './ui.tsx'
+import { Confirm, ErrorLine, HistoryButtons, IconButton, Modal, usePlanner } from './ui.tsx'
+
+// Only these committed fields participate in chart history. App.edit clones
+// before writing, so the previous render's values stay intact.
+function chartState({ source, groups, viewport, followToday }: Plan) {
+  return { source, groups, viewport, followToday }
+}
+type ChartState = ReturnType<typeof chartState>
 
 const createLabel = { vision: 'New vision', projects: 'New project', monthly: 'New task' }
 const views = {
@@ -322,10 +329,15 @@ export function Plans({
   const [popup, dialog] = useState<Popup | null>(null)
   const [warning, warn] = useState('')
   const [fileError, fileMessage] = useState('')
-  const [undo, setUndo] = useState<Plan[]>([])
+  const [{ undo, redo }, setEdits] = useState<{ undo: ChartState[]; redo: ChartState[] }>({
+    undo: [],
+    redo: [],
+  })
   const [showMilestones, setShowMilestones] = useState(true)
-  const canUndo = !saveFailed && !reading && !popup && mode !== 'source' && undo.length > 0
-  useUndoShortcut(canUndo, () => run(undoEdit))
+  const editable = !saveFailed && !reading && !popup && mode !== 'source'
+  const undoEdit = editable && undo.length ? () => run(() => stepHistory('undo')) : undefined
+  const redoEdit = editable && redo.length ? () => run(() => stepHistory('redo')) : undefined
+  useUndoShortcut(undoEdit, redoEdit)
   const picker = useRef<HTMLInputElement>(null)
   const today = iso(clock)
   const applied = useMemo(
@@ -354,21 +366,16 @@ export function Plans({
     edit((w) => fn(w.plans.find((p) => p.id === plan.id)!))
   }
   function changePlan(fn: (p: Plan) => void) {
-    const saved = structuredClone(plan)
-    delete saved.draft
     mutate(fn)
-    setUndo((stack) => [saved, ...stack.slice(0, 19)])
+    setEdits((edits) => ({ undo: [chartState(plan), ...edits.undo.slice(0, 19)], redo: [] }))
     warn('')
   }
-  function undoEdit() {
-    const prior = undo[0]
-    mutate((p) => {
-      p.source = prior.source
-      p.groups = prior.groups
-      p.viewport = prior.viewport
-      p.followToday = prior.followToday
-    })
-    setUndo((stack) => stack.slice(1))
+  function stepHistory(direction: 'undo' | 'redo') {
+    const back = direction === 'undo'
+    const [target, ...rest] = back ? undo : redo
+    const opposite = [chartState(plan), ...(back ? redo : undo)]
+    mutate((p) => Object.assign(p, target))
+    setEdits(back ? { undo: rest, redo: opposite } : { undo: opposite, redo: rest })
   }
   function commit(next: string, followToday?: boolean, group?: GroupChoice) {
     const updated = parseTex(next)
@@ -454,6 +461,12 @@ export function Plans({
           editDivider: (bar) => dialog({ kind: 'divider', bar }),
           append: (after) => dialog({ kind: 'bar', after }),
           move: (row, dir) => run(() => commit(reorderRow(chart, plan.groups ?? [], row, dir))),
+          swap: (row, target) =>
+            run(() => {
+              if (rowGroup(plan.groups, row) !== rowGroup(plan.groups, target)) return
+              const source = swapRows(chart, row, target)
+              if (source !== chart.source) commit(source)
+            }),
           toggleGroup: (id) =>
             mutate((p) => {
               const g = p.groups?.find((group) => group.id === id)
@@ -680,9 +693,7 @@ export function Plans({
                   Extend a year
                 </button>
               )}
-              <IconButton name="Undo chart edit" disabled={!canUndo} onClick={() => run(undoEdit)}>
-                <Undo2 />
-              </IconButton>
+              <HistoryButtons scope="chart" undo={undoEdit} redo={redoEdit} />
             </>
           )}
           <span className="grow" />

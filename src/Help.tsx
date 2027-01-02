@@ -10,6 +10,7 @@ import {
   Eye,
   EyeOff,
   HardDrive,
+  Keyboard,
   ListChecks,
   Moon,
   Timer,
@@ -89,11 +90,11 @@ export function PlannerTour({ page, openMatrix, close }: Close & { page: Page; o
     ],
     monthly: [
       'Monthly plan',
-      'Each column is a day. See when you’ll work on a task, then click Day plan above.',
+      'On the timeline, each column is a day. The bars show when you’ll work on each task.',
     ],
     daily: [
       'Day plan',
-      'Use + to add a task before Lunch, between meals or after Dinner. Check off tasks as you go.',
+      'Use + to add a task before Lunch, between meals or after Dinner. How does it support your monthly plan, project and long-term goal?',
     ],
     matrix: [
       'Try the Eisenhower matrix',
@@ -199,23 +200,55 @@ export function Help({
             stays in place. Copying again won’t duplicate the tasks you already copied.
           </p>
           <p>
-            Click a task title to select it. Click again or press Enter to rename it, or press Escape to
-            deselect it. Tab nests a selected task under the task just above it in the same section. You can
-            also open the triangle beside a task and use + to add a subtask.
-          </p>
-          <p>
-            Ctrl+D (⌘D on Mac) duplicates the selected task, its notes and editable subtasks. The copy starts
-            unchecked with no logged hours. Delete removes the selected task. You’ll be asked to confirm if
-            this would remove subtasks or logged work.
+            Use + beside a task to insert another at the same level. To add a subtask, open the triangle and
+            use the indented +. Click a title to select it, then click where you want to edit.
           </p>
           <p>
             Drag unfinished work back to the matrix or use the task menu to reschedule it. Time you’ve already
             logged stays on the original date.
           </p>
+        </details>
+        <details>
+          <summary>
+            <Keyboard />
+            Keyboard shortcuts
+            <ChevronRight />
+          </summary>
           <p>
-            Undo reverses up to 20 recent edits in the current view. The Day plan and matrix share one undo
-            history. Use Ctrl+Z (⌘Z on Mac) outside text fields, or the Undo button. Inside a text field or
-            the LaTeX editor, the shortcut undoes typing instead. Undo can’t reverse a backup restore.
+            Hold <strong>Ctrl</strong> and scroll over the Day plan or matrix to resize the planning cards.
+            This device remembers the size. <strong>Ctrl+0</strong> resets it and the window zoom.
+          </p>
+          <p>Focus or select a task title in Day plan or the matrix. On Mac use ⌘ for key combinations.</p>
+          <p>
+            <strong>↑ / ↓</strong> move between visible tasks. <strong>Ctrl+Shift+↑ / ↓</strong> moves a task
+            and its subtasks up or down at the same level.
+          </p>
+          <p>
+            <strong>Enter</strong> edits the title at the end. While typing, Enter splits the title at the
+            cursor. Notes, subtasks and time stay with the first half. At the end, Enter opens the next task.
+            At the start, it opens a blank task above. Escape cancels an unfinished edit.
+          </p>
+          <p>
+            <strong>Tab</strong> indents a task or new row under the one above. <strong>Shift+Tab</strong>{' '}
+            moves it out one level. To move focus without changing a task, press Escape, then Tab or
+            Shift+Tab.
+          </p>
+          <p>
+            <strong>Ctrl+Enter</strong> checks or unchecks the task, even while editing. Use the triangle to
+            expand or collapse it. <strong>Ctrl+D</strong> copies the task and its editable subtasks,
+            including notes, checkmarks, hours and Parallel. Copied hours count toward the day’s total.{' '}
+            <strong>Delete</strong> asks first for subtasks or logged work.
+          </p>
+          <p>
+            <strong>Ctrl+X</strong> marks a task in gray. Focus another task and press <strong>Ctrl+V</strong>{' '}
+            to move it just below, or paste at a Day section’s +. Escape cancels the move. In a text field,
+            cut and paste work on text instead.
+          </p>
+          <p>
+            <strong>Ctrl+Z / Ctrl+Y</strong> (⌘Z / ⌘Shift+Z on Mac) undo and redo up to 20 edits in the
+            current view. Day plan shares history with the matrix, and each chart shares history between
+            Timeline and Table. Text fields and the LaTeX editor keep their own typing history. Undo can’t
+            reverse a backup restore.
           </p>
         </details>
         <details>
@@ -249,13 +282,15 @@ export function Help({
           </summary>
           <p>
             Enter hours on a task without subtasks. Choose Parallel from the h menu for overlapping work that
-            shouldn’t add hours. A parent shows the sum of its subtasks, even when collapsed. If you add
-            subtasks after logging time, your earlier entry becomes a checked subtask with the same name.
+            shouldn’t add hours. A parent shows the sum of recorded hours, including zero. If there are no
+            hours but at least one subtask is Parallel, the parent shows Parallel even when collapsed. If you
+            add subtasks after logging time, your earlier entry becomes a checked subtask with the same name.
             Click the day total to see the breakdown.
           </p>
           <p>
             The timer never logs hours. Turn on Auto-start to begin the next break or focus interval when the
-            current one ends. On desktop, Pin timer keeps it on screen. Escape restores the planner.
+            current one ends. On desktop, Pin timer keeps it on screen. Press Enter or Space on the focused
+            button to switch between Pin timer and Back to plan. Escape restores the planner.
           </p>
         </details>
         <details>
@@ -265,9 +300,15 @@ export function Help({
             <ChevronRight />
           </summary>
           <p>
-            Drag a bar to move it or its edges to resize it. Click it for exact dates or progress. In Edit
-            interval, Duplicate copies just the saved interval to a new row in the same group. It won’t apply
-            unsaved changes. Hold Ctrl and scroll to zoom, or Shift and scroll to move left or right.
+            Drag a bar sideways to change dates or pull its edges to resize it. Drag it onto another activity
+            in the same group to swap whole rows without changing dates. Press Escape to cancel. Click a bar
+            for exact dates or progress. In Edit interval, Duplicate copies just the saved interval to a new
+            row in the same group. It won’t apply unsaved changes.
+          </p>
+          <p>
+            Hold Ctrl and scroll inside a chart to zoom its dates. Scroll with Ctrl outside the chart to
+            resize the whole view and compare snapshots. Each tab remembers its size on this device. Ctrl+0
+            resets the view and window zoom. Shift+scroll moves left or right inside a chart.
           </p>
           <p>
             New vision opens Guided setup. New project creates a group in Short-term projects. On Monthly

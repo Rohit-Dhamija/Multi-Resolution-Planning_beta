@@ -95,6 +95,31 @@ export function indentParent(siblings: Block[], index: number) {
   }
 }
 
+export function reorderTask(w: Workspace, id: string, direction: -1 | 1, visibleIds: string[]): boolean {
+  const p = locate(w, id)
+  if (!p || p.historical || p.item.meal || !actionable(p.item)) return false
+  const index = visibleIds.indexOf(id)
+  const target = visibleIds[index + direction]
+  if (index < 0 || !target) return false
+
+  for (let i = p.index + direction; p.siblings[i]; i += direction) {
+    const sibling = p.siblings[i]
+    if (sibling.moved || sibling.meal || !actionable(sibling)) return false
+    if (sibling.id === target) {
+      // Root siblings are a filtered view. Swap in the backing array, leaving hidden rows in their slots.
+      const rows: Block[] = p.parent?.steps ?? w.tasks
+      const from = rows.indexOf(p.item)
+      const to = rows.indexOf(sibling)
+      rows[from] = sibling
+      rows[to] = p.item
+      return true
+    }
+    // Only completed matrix roots can be missing between adjacent rendered siblings.
+    if (p.parent || !isMatrix(p.place) || hasPendingWork(sibling)) return false
+  }
+  return false
+}
+
 function destination(w: Workspace, to: Target) {
   if (!isMatrix(to.place) && !validDay(to.place)) throw Error('Choose a valid date or quadrant.')
   if (!to.parent) return
@@ -121,19 +146,39 @@ export function insert(w: Workspace, item: Block, to: Target) {
   }
 }
 
-// Unlike rollover, a duplicate includes completed steps but starts with no history or time entries.
+// Unlike rollover, a duplicate keeps completion and time entries, but not history or provenance.
 export function duplicateTask(w: Workspace, id: string) {
   const p = locate(w, id)
   if (!p || p.historical || !actionable(p.item)) return
   function copy(item: Block): Block {
     const fresh = makeBlock(item.title, item.kind)
+    fresh.title = item.title // Imported titles may include whitespace that makeBlock trims.
+    fresh.done = item.done
     fresh.note = item.note
+    if (item.folded !== undefined) fresh.folded = item.folded
+    if (item.hours !== undefined) fresh.hours = item.hours
+    if (item.parallel !== undefined) fresh.parallel = item.parallel
     fresh.steps = item.steps.filter((step) => !step.moved).map(copy)
     return fresh
   }
   const task = copy(p.item)
   insert(w, task, originalPosition(p))
   return task.id
+}
+
+export function splitTask(w: Workspace, id: string, title: string, caret: number): string | undefined {
+  if (!Number.isInteger(caret) || caret <= 0 || caret >= title.length) return
+  // selectionStart counts UTF-16 units; don't split a surrogate pair.
+  if (title.codePointAt(caret - 1)! > 0xffff) return
+  const first = title.slice(0, caret).trim()
+  const second = title.slice(caret).trim()
+  if (!first || !second) return
+  const p = locate(w, id)
+  if (!p || p.historical || p.item.meal || !actionable(p.item)) return
+  const sibling = makeBlock(second)
+  insert(w, sibling, originalPosition(p))
+  p.item.title = first
+  return sibling.id
 }
 
 // A continuation is fresh work, not a second copy of the original date's time log.
@@ -269,6 +314,12 @@ export function loggedTasks(items: Block[]) {
 }
 export function subtotal(item: Block) {
   return sumHours(loggedTasks(item.steps).map((b) => b.hours))
+}
+export function taskTimeSummary(item: Block): string {
+  const total = subtotal(item)
+  if (total) return `${total} h`
+  for (const child of allBlocks(item.steps)) if (actionable(child) && child.parallel) return 'Parallel'
+  return '– h'
 }
 export function dayFocus(w: Workspace, day: string) {
   const logged = loggedTasks(w.tasks.filter((t) => t.place === day))

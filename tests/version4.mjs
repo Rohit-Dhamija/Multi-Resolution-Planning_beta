@@ -127,16 +127,20 @@ async function guidedGroups() {
   await click('Next', dialog)
   await entry.fill('Walk the coast')
   assert.equal(await dialog.locator('.group-selection option:checked').innerText(), 'Map local beaches')
+  await dialog.getByText('This objective becomes a project group.', { exact: true }).waitFor()
   await click('Next', dialog)
   await entry.fill('Check the tides')
   const select = dialog.locator('.group-selection select')
   assert.equal(await select.inputValue(), '')
   await select.selectOption({ label: 'Walk the coast' })
+  await dialog
+    .getByText('This activity from your short-term projects becomes a group here.', { exact: true })
+    .waitFor()
   await click('Back', dialog)
   await entry.fill('Walk the shore')
   await click('Next', dialog)
   assert.equal(await select.locator('option:checked').innerText(), 'Walk the shore')
-  await click('Save so far', dialog)
+  await click('Save and finish', dialog)
   await tour.waitFor()
   await store()
   const heading = await preview.locator('h2').boundingBox()
@@ -217,7 +221,7 @@ async function guidedGroups() {
   )
   await click('New vision')
   await dialog.locator('input[name=goal]').fill('Second goal')
-  await click('Save so far', dialog)
+  await click('Save and finish', dialog)
   const reopened = await store()
   assert.equal(reopened.plans[0].groups[1].name, 'Second goal')
   assert.deepEqual(reopened.plans[0].groups[1].rows, [])
@@ -336,9 +340,14 @@ try {
   await clock('14:30')
   await page.goto(pathToFileURL(resolve('dist/index.html')).href)
   assert.equal(await page.title(), 'Multi-Resolution Planning')
+  assert.equal(
+    await dialog.locator('.guide-welcome p').textContent(),
+    'Start with one goal. Build your plan in four steps, from long-term vision to a daily task.',
+  )
   await click('Long-term Goal', dialog)
   assert.equal(await dialog.locator('.guide-nav button').count(), 4)
   for (const [i, end] of ['2029-12', '2027-06', '2027-02-16', null].entries()) {
+    assert.equal(await dialog.locator('header .eyebrow').textContent(), `Step ${i + 1} of 4`)
     const entry = dialog.locator('input[name=entry]')
     assert.equal(await entry.inputValue(), '')
     await dialog.locator('.guide-example').last().click()
@@ -554,7 +563,16 @@ try {
   await field('Activity name', dialog).fill('Grow a garden')
   await click('Add activity', dialog)
   const band = chart.locator('.divider .band')
-  assert.equal((await band.boundingBox()).height, 1)
+  const dividerGeometry = async (line) => {
+    const { top, height, bandTop, bandHeight } = await line.evaluate((el) => {
+      const cell = el.closest('.track').getBoundingClientRect()
+      const band = el.getBoundingClientRect()
+      return { top: cell.top, height: cell.height, bandTop: band.top, bandHeight: band.height }
+    })
+    assert.ok(height > 0 && Math.abs(bandHeight - height / 2) < 0.5)
+    assert.ok(Math.abs(bandTop + bandHeight / 2 - (top + height / 2)) < 0.5)
+  }
+  await dividerGeometry(band)
   await click('Table', chart)
   const divider = chart.getByRole('row').filter({ hasText: 'Divider' })
   assert.deepEqual((await divider.locator('td').allTextContents()).slice(1, 5), ['Divider', '—', '—', '—'])
@@ -581,6 +599,8 @@ try {
   await click('Switch to dark charts')
   assert.equal(await background(chart), 'rgb(24, 24, 24)')
   assert.equal(await background(snap), 'rgb(24, 24, 24)')
+  await dividerGeometry(band)
+  await dividerGeometry(snap.locator('.divider .band'))
   assert.equal(await style(chart.locator('.row-title').first(), 'color'), 'rgb(255, 255, 255)')
   await shot('dark-paper')
   await click('Switch to light mode')
@@ -626,7 +646,7 @@ try {
     await click('Done', dialog)
   }
   console.log(
-    'PASS: independently saved chart paper, fine divider, snapshots, layer-aware reminders and narrow layouts',
+    'PASS: independently saved chart paper, centered half-height divider, snapshots, layer-aware reminders and narrow layouts',
   )
   await clock('12:00')
   await guidedGroups()

@@ -191,7 +191,8 @@ main {
   min-width: 0;
 }
 .day-summary {
-  flex-wrap: nowrap;
+  justify-content: flex-start;
+  gap: 18px;
 }
 .day-date h1 {
   font-size: clamp(21px, 2.1cqi, 30px);
@@ -398,8 +399,7 @@ button.primary.carry:focus-visible {
 }
 /* Keep both groups over their own column when the timer sits alongside them. */
 @container day-heading (max-width: 1050px) {
-  .date-controls,
-  .day-summary {
+  .date-controls {
     gap: 6px;
   }
   .date-controls > button,
@@ -492,8 +492,7 @@ button.primary.carry:focus-visible {
 }
 @media (max-width: 430px) {
   .day-summary {
-    flex-wrap: wrap;
-    gap: 10px;
+    row-gap: 10px;
   }
   .day-summary .carry {
     width: 100%;
@@ -573,6 +572,25 @@ button.primary.carry:focus-visible {
   }
   .cal-jump input {
     grid-column: 1/-1;
+  }
+}
+/* Keep the larger date independent of Day zoom and printed heading sizes. */
+@media screen {
+  .day-date h1 {
+    font-size: clamp(24px, 2.45cqi, 35px);
+  }
+  .day-date .eyebrow {
+    font-size: 12px;
+  }
+  .date-tile,
+  .date-tile span {
+    width: 60px;
+  }
+  .date-tile span {
+    font-size: 11.5px;
+  }
+  .date-tile strong {
+    font-size: 27px;
   }
 }
 @media print {

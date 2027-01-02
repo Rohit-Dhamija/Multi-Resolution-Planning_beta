@@ -27,7 +27,7 @@ Use Windows with NSIS 3. Put the directory containing `makensis.exe` on `PATH` a
 - **Help → Windows startup & pinning** explains how to pin the running app. Opening at sign-in is optional, per Windows user, and not included in backups. The setting is unavailable in development, portable and test runs.
 - Run `node tests/installer.mjs` on Windows with NSIS on `PATH` for an isolated smoke test. It uses a small stand-in executable, a temporary menu directory and an INI file instead of the registry. This does not replace testing the final installer on a clean Windows account.
 
-### macOS — experimental
+### macOS
 
 Build on a Mac with Xcode Command Line Tools and the system utilities `sips`, `iconutil`, `lipo`, `codesign` and `hdiutil`. The installer build needs both arm64 and x64 Electron distributions. It converts `assets/icon.png` to an ICNS icon, uses `@electron/packager`'s universal target and checks that the main executable contains both Apple silicon and Intel slices.
 

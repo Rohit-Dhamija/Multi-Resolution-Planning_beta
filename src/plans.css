@@ -503,7 +503,18 @@
 .chart-card .divider .chart-label:is(:hover, :focus-within) > span {
   visibility: visible;
 }
-/* The whole track is a hit target, but only the hairline gets ink. */
+/* Draw the grid edge separately so the band centers on the full cell, not its padding box. */
+.divider .track {
+  border-bottom: none;
+}
+.divider .track::after {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  border-bottom: 1px dotted var(--grid);
+  pointer-events: none;
+}
 .divider-edit {
   position: absolute;
   inset: 0;
@@ -512,8 +523,7 @@
 .band {
   position: absolute;
   inset-inline: 0;
-  top: 50%;
-  height: 1px;
+  inset-block: 25%;
   background-color: #475569;
 }
 @media screen {
@@ -577,17 +587,21 @@
   border-left: 1px dashed var(--figure-ink);
 }
 .guide-labels {
-  grid-auto-flow: row dense;
   padding-top: 3px;
   row-gap: 2px;
 }
+/* Wrapping boxes can share columns. Keep their size independent of row
+   height and let only the actual buttons receive pointer events. */
 .guide-label {
   container-type: inline-size;
   min-width: 0;
+  align-self: start;
+  pointer-events: none;
 }
 /* Each caption's container spans the slots it can use. Align the text to
    its boundary, allowing only the final one to use the paper's end margin. */
 .guide-label button {
+  pointer-events: auto;
   display: block;
   width: max-content;
   max-width: calc(100% + var(--bleed) - 4px);
@@ -606,7 +620,7 @@
   max-height: 34px;
   margin-block: auto;
   cursor: grab;
-  touch-action: pan-y pinch-zoom;
+  touch-action: pinch-zoom;
   min-width: 0;
 }
 .track .mark[aria-disabled='true'] {
@@ -639,6 +653,14 @@
 }
 .track .moving {
   cursor: grabbing;
+}
+@media screen {
+  .chart-row[data-swap-target] > :is(.chart-label, .row-tracks) {
+    background-color: var(--figure-hover);
+    box-shadow:
+      inset 0 2px var(--green),
+      inset 0 -2px var(--green);
+  }
 }
 .mark [data-handle] {
   position: absolute;
@@ -841,6 +863,16 @@
 }
 
 @media screen {
+  /* Scale each paper once. Navigation, dialogs and both vertical scroll
+     containers stay in window pixels, independent of the date-axis zoom. */
+  .plans > .card,
+  .plans .other-sheets > .card,
+  .plans .inline-history > .snapshot {
+    zoom: var(--plan-scale, 1);
+  }
+  .chart-card > .source-area {
+    zoom: calc(1 / var(--plan-scale, 1));
+  }
   .group-items.folded {
     display: none;
   }

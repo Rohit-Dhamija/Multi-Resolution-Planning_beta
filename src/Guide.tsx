@@ -46,7 +46,7 @@ const pages = [...layers, 'daily'] as const
 const fields = {
   vision: {
     icon: Compass,
-    prompt: 'Think three years ahead. What would you like to be different in your life?',
+    prompt: 'Where would you like to be in three years?',
     label: 'What’s one thing you need to accomplish to get there?',
     career: 'Find a job that fits my strengths',
     growth: 'Build a social life',
@@ -67,7 +67,7 @@ const fields = {
   },
   daily: {
     icon: ListTodo,
-    prompt: 'What’s one small action you can take on your first day?',
+    prompt: 'What’s one small step you can take today?',
     label: 'Your next task',
     career: 'Complete the first lesson',
     growth: 'Sign up for an event',
@@ -321,7 +321,11 @@ export function Guide({
   )
   const grouping = {
     vision: undefined,
-    projects: { ...projectPicker, label: 'Which objective does this support?' },
+    projects: {
+      ...projectPicker,
+      label: 'Which objective does this support?',
+      suggestionHint: 'This objective becomes a project group.',
+    },
     monthly: {
       ...monthlyPicker,
       label: 'Which project does this support? (optional)',
@@ -396,10 +400,7 @@ export function Guide({
       <Modal title="Are you ready to set your long-term goal?" eyebrow="Welcome" close={close}>
         <div className="guide-welcome">
           <Landscape />
-          <p>
-            Start with one goal. Four short questions turn it into a project, a monthly task and a first step
-            for your day.
-          </p>
+          <p>Start with one goal. Build your plan in four steps, from long-term vision to a daily task.</p>
         </div>
         <footer>
           <button type="button" className="link" onClick={close}>
@@ -429,7 +430,7 @@ export function Guide({
       />
     )
   return (
-    <Modal title="Guided setup" eyebrow={`Question ${index + 1} of ${pages.length}`} close={exit} wide>
+    <Modal title="Guided setup" eyebrow={`Step ${index + 1} of ${pages.length}`} close={exit} wide>
       <form
         className="guide"
         noValidate
@@ -502,7 +503,7 @@ export function Guide({
         <footer>
           {step !== 'daily' && filled.length > 0 && (
             <button type="button" className="link" onClick={() => go()}>
-              Save so far
+              Save and finish
             </button>
           )}
           <span className="grow" />

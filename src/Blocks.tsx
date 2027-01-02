@@ -3,6 +3,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -39,7 +40,8 @@ import {
   locate,
   move,
   originalPosition,
-  subtotal,
+  reorderTask,
+  taskTimeSummary,
   type Target,
 } from './dayPlan.ts'
 import {
@@ -56,6 +58,7 @@ import {
 } from './workspace.ts'
 import { Confirm, ErrorLine, IconButton, LabeledDate, Modal, Submit, usePlanner, type Close } from './ui.tsx'
 import { message } from './portable.ts'
+import { clickedCaret, TaskEntry, type Entry } from './TaskEntry.tsx'
 
 const names = { task: 'task', toggle: 'task', heading: 'heading', note: 'text' }
 const mealIcons = { lunch: <Sun />, dinner: <Moon /> }
@@ -129,10 +132,9 @@ export function HoursInput({
 function TaskTime({ item, change }: { item: Block; change: (fn: (b: Block) => void) => void }) {
   const [confirm, setConfirm] = useState(false)
   if (item.steps.length) {
-    const total = subtotal(item)
     return (
-      <span className="task-subtotal" title="Sum of subtask hours">
-        {total || '–'} h
+      <span className="task-subtotal" title="Subtask hours or parallel work">
+        {taskTimeSummary(item)}
       </span>
     )
   }
@@ -508,10 +510,72 @@ function Composer({ target, autoOpen }: { target: Target; autoOpen?: boolean }) 
   )
 }
 
-// Selection belongs to the outline, not an individual row: indent remounts that row under its new parent.
-const TaskSelection = createContext<{ id?: string; select: (id?: string) => void; leave: () => void } | null>(
-  null,
-)
+// The clipboard spans Day and the four matrix lists, but never contains a copy of user data.
+const Clipboard = createContext<{
+  cutId?: string
+  cut: (id: string) => void
+  paste: (target: InsertTarget, after?: string) => string | undefined
+} | null>(null)
+
+export function TaskClipboard({ children }: { children: ReactNode }) {
+  const { data, notify } = usePlanner()
+  const [cutId, setCut] = useState<string>()
+  const apply = useMoveEdit()
+  useEffect(() => {
+    if (!cutId) return
+    const source = locate(data, cutId)
+    if (!source || source.historical) setCut(undefined)
+  }, [cutId, data])
+  useEffect(() => {
+    if (!cutId) return
+    function cancel(e: globalThis.KeyboardEvent) {
+      if (
+        e.key !== 'Escape' ||
+        e.defaultPrevented ||
+        e.isComposing ||
+        document.querySelector('dialog[open], .timer-docked')
+      )
+        return
+      if (e.target instanceof Element && e.target.closest('textarea, input, select, [contenteditable]'))
+        return
+      setCut(undefined)
+    }
+    document.addEventListener('keydown', cancel)
+    return () => document.removeEventListener('keydown', cancel)
+  }, [cutId])
+  function paste(target: InsertTarget, after?: string) {
+    if (!cutId || cutId === after) return
+    let moved: string | undefined
+    try {
+      apply((w) => {
+        const source = locate(w, cutId)
+        const row = after ? locate(w, after) : undefined
+        if (!source || source.historical || (after && (!row || row.historical)))
+          throw Error('Choose a current task to move.')
+        commitMeals(w, target.preview)
+        const result = move(w, cutId, row ? originalPosition(row) : target)
+        if (result === 'moved') moved = cutId
+        return result
+      }, target.place)
+      setCut(undefined)
+    } catch (error) {
+      notify(message(error))
+    }
+    return moved
+  }
+  return <Clipboard.Provider value={{ cutId, cut: setCut, paste }}>{children}</Clipboard.Provider>
+}
+
+// Selection and inline entry belong to the outline: indent remounts a row under its new parent.
+const TaskSelection = createContext<{
+  filterDone: boolean
+  id?: string
+  select: (id?: string) => void
+  leave: () => void
+  entry?: Entry
+  start: (entry: Entry) => void
+  finish: (focus?: string) => void
+} | null>(null)
 
 function restoreFocus(place: string, ...ids: (string | undefined)[]) {
   requestAnimationFrame(() => {
@@ -551,19 +615,25 @@ function Row({
   const { edit, date } = usePlanner()
   const item = siblings[index]
   const before = siblings[index + 1]?.id
-  const { id, select, leave } = useContext(TaskSelection)!
+  const { id, select, leave, entry, start, finish, filterDone } = useContext(TaskSelection)!
+  const { cutId, cut, paste } = useContext(Clipboard)!
   const selectable = actionable(item) && !historical
   const selected = selectable && id === item.id
+  const traverse = useRef(false)
+  const titleButton = useRef<HTMLButtonElement>(null)
+  useLayoutEffect(() => {
+    if (id !== item.id || document.querySelector('dialog[open], .timer-docked')) return
+    titleButton.current?.focus({ preventScroll: true })
+    titleButton.current?.scrollIntoView({ block: 'nearest' })
+  }, [id, item.id, index])
   const [confirm, setConfirm] = useState(false)
-  const [typing, setTyping] = useState(false)
-  const [title, setTitle] = useState(item.title)
   const [spot, dropSpot] = useState<'' | 'before' | 'inside' | 'after'>('')
   const moved = useMove()
   const matrix = isMatrix(place)
   const meal = !parent && !matrix && item.kind === 'heading' && item.meal
   const [adding, setAdding] = useState(false)
   const filled = !!(item.steps.length || item.note)
-  const expanded = filled ? !item.folded : adding
+  const expanded = (entry?.where === 'child' && entry.id === item.id) || (filled ? !item.folded : adding)
   function change(fn: (b: Block) => void) {
     edit((w) => fn(locate(w, item.id)!.item))
   }
@@ -572,35 +642,86 @@ function Row({
     edit((w) => deleteBlock(w, item.id))
     restoreFocus(place, before, siblings[index - 1]?.id, parent)
   }
+  function check(title?: string) {
+    let hidden = false
+    edit((w) => {
+      const position = locate(w, item.id)!
+      position.item.done = !position.item.done
+      if (!filterDone || !position.item.done) return
+      // Only matrix roots are filtered. Save a draft on completion only if its editor disappears.
+      let root = position
+      while (root.parent) root = locate(w, root.parent.id)!
+      hidden = !hasPendingWork(root.item)
+      if (hidden && title) position.item.title = title
+    })
+    if (hidden) {
+      finish()
+      restoreFocus(place, before, siblings[index - 1]?.id, parent)
+    }
+  }
   function shortcut(e: KeyboardEvent<HTMLButtonElement>) {
-    if (e.repeat && e.key === 'Enter') e.preventDefault()
     if (
-      !selected ||
       e.defaultPrevented ||
       e.nativeEvent.isComposing ||
       e.altKey ||
-      e.shiftKey ||
       document.activeElement !== e.currentTarget ||
       document.querySelector('dialog[open], .timer-docked')
     )
       return
-    if (e.ctrlKey || e.metaKey) {
-      if (e.key.toLowerCase() !== 'd') return
+    const key = e.key.toLowerCase()
+    const command = e.ctrlKey || e.metaKey
+    const dir = key === 'arrowup' ? -1 : key === 'arrowdown' ? 1 : 0
+    if (key === 'enter') {
+      e.preventDefault()
+      if (e.repeat || e.shiftKey) return
+      if (command) check()
+      else start({ id: item.id, where: 'edit' })
+    } else if (dir && command && e.shiftKey) {
       e.preventDefault()
       if (e.repeat) return
-      let copy: string | undefined
-      edit((w) => {
-        copy = duplicateTask(w, item.id)
-      })
-      select(copy)
-    } else if (e.key === 'Escape') {
-      select()
-    } else if (e.key === 'Tab') {
-      const target = indentParent(siblings, index)
-      if (!target || e.repeat) return
+      const visible = siblings.map((s) => s.id)
+      edit((w) => reorderTask(w, item.id, dir, visible))
+      select(item.id)
+    } else if (dir && !command && !e.shiftKey) {
       e.preventDefault()
-      edit((w) => move(w, item.id, { place, parent: target }))
-    } else if (e.key === 'Delete') {
+      const list = e.currentTarget.closest('[data-outline]')!
+      const titles = Array.from(list.querySelectorAll<HTMLButtonElement>('button.task-label[aria-pressed]'))
+      const next = titles[titles.indexOf(e.currentTarget) + dir]
+      if (next) select(next.closest<HTMLElement>('[data-block-id]')!.dataset.blockId)
+    } else if (command && !e.shiftKey) {
+      if (key === 'd') {
+        e.preventDefault()
+        if (e.repeat) return
+        let copy: string | undefined
+        edit((w) => {
+          copy = duplicateTask(w, item.id)
+        })
+        select(copy)
+      } else if (key === 'x') {
+        e.preventDefault()
+        if (!e.repeat) {
+          cut(item.id)
+          select(item.id)
+        }
+      } else if (key === 'v' && cutId) {
+        e.preventDefault()
+        if (e.repeat) return
+        const pasted = paste({ place }, item.id)
+        if (pasted) select(pasted)
+      }
+    } else if (key === 'escape') {
+      traverse.current = true
+      select()
+    } else if (key === 'tab' && !command && !traverse.current) {
+      const target = e.shiftKey ? parent : indentParent(siblings, index)
+      if (!target) return
+      e.preventDefault()
+      if (e.repeat) return
+      edit((w) =>
+        move(w, item.id, e.shiftKey ? originalPosition(locate(w, target)!) : { place, parent: target }),
+      )
+      select(item.id)
+    } else if (key === 'delete' && !command && !e.shiftKey) {
       e.preventDefault()
       if (e.repeat) return
       if (item.steps.length || item.hours || item.parallel) setConfirm(true)
@@ -625,14 +746,9 @@ function Row({
     if (ratio > 0.7) return 'after'
     return 'inside'
   }
-  function rename() {
-    const text = title.trim()
-    if (text && text !== item.title) change((b) => (b.title = text))
-    setTyping(false)
-  }
   return (
     <div
-      className={`task block-${actionable(item) ? (item.steps.length ? 'toggle' : 'task') : item.kind} ${item.done ? 'done' : ''} ${meal ? 'meal-anchor' : ''}`}
+      className={`task block-${actionable(item) ? (item.steps.length ? 'toggle' : 'task') : item.kind} ${item.done ? 'done' : ''} ${meal ? 'meal-anchor' : ''}${cutId === item.id ? ' pending-cut' : ''}`}
       data-block-id={item.id}
     >
       <div
@@ -696,36 +812,21 @@ function Row({
           </button>
         )}
         {actionable(item) && !historical && (
-          <input
-            type="checkbox"
-            aria-label={item.title}
-            checked={item.done}
-            onChange={() =>
-              change((b) => {
-                b.done = !b.done
-              })
-            }
-          />
+          <input type="checkbox" aria-label={item.title} checked={item.done} onChange={() => check()} />
         )}
         {meal && mealIcons[meal]}
         {historical ? (
           <span className="task-label">{item.title}</span>
-        ) : typing ? (
-          <input
-            autoFocus
-            className="rename-inline"
-            aria-label="Edit block title"
-            value={title}
-            onBlur={rename}
-            onFocus={(e) => e.target.select()}
-            onChange={(e) => setTitle(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.nativeEvent.isComposing || (e.key !== 'Enter' && e.key !== 'Escape')) return
-              e.preventDefault()
-              if (e.key === 'Enter') e.currentTarget.blur()
-              else setTyping(false)
-              restoreFocus(place, item.id)
-            }}
+        ) : entry?.where === 'edit' && entry.id === item.id ? (
+          <TaskEntry
+            entry={entry}
+            item={item}
+            siblings={siblings}
+            index={index}
+            parent={parent}
+            start={start}
+            finish={finish}
+            toggle={selectable ? check : undefined}
           />
         ) : (
           <button
@@ -733,18 +834,21 @@ function Row({
             title={selectable && !selected ? 'Select task' : 'Click to edit text'}
             aria-pressed={selectable ? selected : undefined}
             aria-describedby={selected ? `shortcuts-${item.id}` : undefined}
-            autoFocus={selected}
-            onBlur={selected ? leave : undefined}
+            aria-description={cutId === item.id ? 'Cut, waiting to be moved. Escape to cancel.' : undefined}
+            ref={titleButton}
+            onBlur={() => {
+              traverse.current = false
+              if (selected) leave()
+            }}
             onKeyDown={selectable ? shortcut : undefined}
             onClick={(e) => {
+              traverse.current = false
               if (selectable && !selected) {
                 e.currentTarget.focus()
                 select(item.id)
                 return
               }
-              select()
-              setTitle(item.title)
-              setTyping(true)
+              start({ id: item.id, where: 'edit', caret: clickedCaret(e) })
             }}
           >
             {item.title}
@@ -754,6 +858,15 @@ function Row({
         {actionable(item) && !matrix && <TaskTime item={item} change={change} />}
         {!historical && (
           <div className="item-tools">
+            {selectable && (
+              <IconButton
+                className="insert-sibling"
+                name={`Add task after ${item.title}`}
+                onClick={() => start({ id: item.id, where: 'after' })}
+              >
+                <Plus />
+              </IconButton>
+            )}
             {matrix && hasPendingWork(item) && (
               <IconButton
                 className="schedule-task"
@@ -779,7 +892,9 @@ function Row({
       </div>
       {selected && (
         <small id={`shortcuts-${item.id}`} className="task-shortcuts no-print" role="status">
-          Tab to indent · {/Mac/.test(navigator.platform) ? '⌘D' : 'Ctrl+D'} to duplicate · Delete to remove
+          {cutId
+            ? `↑↓ Choose position · ${/Mac/.test(navigator.platform) ? '⌘V' : 'Ctrl+V'} Paste below · Esc Cancel cut`
+            : '↑↓ Navigate · Enter Edit · Tab Indent · Esc then Tab to leave'}
         </small>
       )}
       {confirm && (
@@ -849,6 +964,7 @@ function MealSlot({
   open: Open
 }) {
   const drop = useDrop(target)
+  const { cutId, paste } = useContext(Clipboard)!
   const position = after ? `after ${after}` : before ? `before ${before}` : ''
   const hint = after && before ? `between ${after} and ${before}` : position
   return (
@@ -858,6 +974,20 @@ function MealSlot({
       aria-label={position ? `Add task ${position}` : 'Add task'}
       title={hint ? `Add or drop a task ${hint}` : 'Add or drop a task'}
       onClick={() => open({ target, title: '' })}
+      onKeyDown={(e) => {
+        if (
+          cutId &&
+          (e.ctrlKey || e.metaKey) &&
+          !e.shiftKey &&
+          !e.altKey &&
+          e.key.toLowerCase() === 'v' &&
+          !e.nativeEvent.isComposing &&
+          !e.defaultPrevented
+        ) {
+          e.preventDefault()
+          if (!e.repeat) paste(target)
+        }
+      }}
       {...drop.events}
     >
       <Plus />
@@ -872,8 +1002,17 @@ type ListProps = {
   empty?: ReactNode
 }
 
-export function BlockList(props: ListProps) {
+export function BlockList({ filterDone = false, ...props }: ListProps & { filterDone?: boolean }) {
   const [id, select] = useState<string>()
+  const [entry, setEntry] = useState<Entry>()
+  function start(next: Entry) {
+    select(undefined)
+    setEntry(next)
+  }
+  function finish(focus?: string) {
+    setEntry(undefined)
+    select(focus)
+  }
   function leave() {
     const clear = () => select((current) => (current === id ? undefined : current))
     // A pointer press blurs the title before the click. Removing the hint then
@@ -888,7 +1027,7 @@ export function BlockList(props: ListProps) {
       window.addEventListener(event, release, { signal: controller.signal })
   }
   return (
-    <TaskSelection.Provider value={{ id, select, leave }}>
+    <TaskSelection.Provider value={{ id, select, leave, entry, start, finish, filterDone }}>
       <Outline {...props} />
     </TaskSelection.Provider>
   )
@@ -918,13 +1057,34 @@ function Outline({
   }, [day, data, items.length, target.place])
   const rows = preview ?? items
   const meals = day ? rows.filter((row) => row.kind === 'heading' && row.meal) : []
+  const { entry, start, finish } = useContext(TaskSelection)!
+  function draft(index: number) {
+    if (!entry) return null
+    return (
+      <div className="task-line sibling-draft no-print" key={`${entry.id}-${entry.where}`}>
+        <TaskEntry
+          entry={entry}
+          siblings={rows}
+          index={index}
+          parent={target.parent}
+          start={start}
+          finish={finish}
+        />
+      </div>
+    )
+  }
   return (
-    <div className={`block-list${drop.highlight}`} {...drop.events}>
+    <div
+      className={`block-list${drop.highlight}`}
+      data-outline={depth === 0 ? target.place : undefined}
+      {...drop.events}
+    >
       <div className={`task-list${preview ? ' meal-preview no-print' : ''}`}>
         {rows.map((item, i) => {
           const anchor = meals.indexOf(item)
           return (
             <Fragment key={item.id}>
+              {entry?.id === item.id && entry.where === 'before' && draft(i)}
               {anchor >= 0 && (
                 <MealSlot
                   target={{ ...target, before: item.id, preview }}
@@ -960,9 +1120,11 @@ function Outline({
                   historical={historical || !!item.moved}
                 />
               )}
+              {entry?.id === item.id && entry.where === 'after' && draft(i + 1)}
             </Fragment>
           )
         })}
+        {entry?.where === 'child' && entry.id === target.parent && draft(rows.length)}
         {day && <MealSlot target={{ ...target, preview }} after={meals.at(-1)?.title} open={open} />}
       </div>
       {!items.length && empty}

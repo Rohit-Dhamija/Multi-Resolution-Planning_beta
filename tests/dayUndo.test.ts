@@ -30,6 +30,12 @@ function fixture(initial = blank(date)) {
       if (restored) data = next
       return restored
     },
+    redo() {
+      const next = structuredClone(data)
+      const restored = history.redo(next)
+      if (restored) data = next
+      return restored
+    },
   }
 }
 
@@ -51,11 +57,15 @@ test('one 20-step stack for day and matrix edits, excluding unrelated changes', 
       focus: '',
     })
   })
-  const expected = structuredClone(app.data)
+  const latest = app.data
+  const expected = structuredClone(latest)
   expected.tasks.length = 1
   for (let i = 0; i < 20; i++) assert.ok(app.undo())
   assert.equal(app.history.current, undefined)
   assert.deepEqual(app.data, expected)
+  for (let i = 0; i < 20; i++) assert.ok(app.redo())
+  assert.equal(app.redo(), false)
+  assert.deepEqual(app.data, latest)
 })
 
 test('typing and native undo coalesce per focus; initial journal and meal creation are atomic', () => {
@@ -75,6 +85,7 @@ test('typing and native undo coalesce per focus; initial journal and meal creati
   app.edit((w) => (w.days[date].note = 'another note'))
   app.history.endTyping()
   app.edit((w) => (w.days[date].noteColor = 'blue'))
+  const latest = app.data
   assert.ok(app.undo())
   assert.equal(app.data.days[date].note, 'another note')
   assert.ok(app.undo())
@@ -82,6 +93,13 @@ test('typing and native undo coalesce per focus; initial journal and meal creati
   assert.ok(app.undo())
   assert.deepEqual(app.data, empty)
   assert.equal(app.history.current, undefined)
+  assert.ok(app.redo())
+  assert.deepEqual(app.data, first)
+  assert.ok(app.redo())
+  assert.equal(app.data.days[date].note, 'another note')
+  assert.ok(app.redo())
+  assert.deepEqual(app.data, latest)
+  assert.equal(app.history.canRedo, false)
 })
 
 test('task hours, focus hours, completion, and nested edits each undo as a single action', () => {
@@ -118,6 +136,34 @@ test('a reverted typing session or no-op edit does not consume a keyboard step',
   assert.equal(app.history.current, added)
 })
 
+test('redo survives unrelated changes and reverted typing, but a new edit branches history', () => {
+  const w = blank(date)
+  journalDay(w, date).note = 'start'
+  const app = fixture(w)
+  app.edit((w) => w.tasks.push(makeTask('urgent', 'Quick call')))
+  const tasks = app.data.tasks
+  assert.ok(app.undo())
+  app.edit((w) => (w.theme = 'dark'))
+  app.history.beginTyping(app.data)
+  app.edit((w) => (w.days[date].note = 'temporary'))
+  assert.equal(app.history.canRedo, false)
+  app.edit((w) => (w.days[date].note = 'start'))
+  app.history.endTyping()
+  assert.ok(app.history.canRedo)
+  assert.ok(app.redo())
+  assert.deepEqual(app.data.tasks, tasks)
+  assert.equal(app.data.theme, 'dark')
+  assert.ok(app.undo())
+  app.history.beginTyping(app.data)
+  app.edit((w) => (w.days[date].note = 'new branch'))
+  app.history.endTyping()
+  assert.equal(app.redo(), false)
+  assert.ok(app.undo())
+  app.edit((w) => w.tasks.push(makeTask('both', 'Replacement')))
+  assert.equal(app.redo(), false)
+  assert.equal(app.data.days[date].note, 'start')
+})
+
 test('a move toast and keyboard consume the same edit, retaining notes and exact outlined order', () => {
   const w = blank(date)
   const logged = { ...makeTask(date, 'Draft'), hours: '2.5' }
@@ -127,6 +173,7 @@ test('a move toast and keyboard consume the same edit, retaining notes and exact
   assert.ok(moved)
   assert.ok(app.data.tasks.some((item) => item.moved))
   app.edit((w) => (journalDay(w, date).note = 'keep'))
+  const continued = app.data
   assert.ok(app.undo(moved))
   assert.deepEqual(app.data.tasks, w.tasks)
   assert.equal(app.data.days[date].note, 'keep')
@@ -134,6 +181,12 @@ test('a move toast and keyboard consume the same edit, retaining notes and exact
   assert.deepEqual(app.data, w)
   assert.equal(app.history.current, undefined)
   assert.equal(app.undo(moved), false)
+  assert.ok(app.redo())
+  assert.equal(app.data.days[date].note, 'keep')
+  assert.ok(app.redo())
+  assert.deepEqual(app.data, continued)
+  assert.ok(app.undo())
+  assert.deepEqual(app.data.tasks, w.tasks)
 })
 
 test('a standalone move can be undone after navigation, but not after the outline changes', () => {
@@ -147,6 +200,7 @@ test('a standalone move can be undone after navigation, but not after the outlin
   assert.equal(app.history.current, undefined)
   assert.ok(app.undo(moved))
   assert.deepEqual(app.data, w)
+  assert.equal(app.history.canRedo, false, 'a detached toast must not import edits from another view')
   const stale = app.edit((w) => move(w, item.id, { place: date }))
   const recent = app.edit((w) => w.tasks.push(makeTask(date, 'More recent')))
   assert.equal(app.undo(stale), false)
@@ -163,6 +217,7 @@ test('date switches keep shared matrix and destination rollover, not unrelated s
   const original = app.data
   app.edit((w) => w.tasks.push(makeTask('both', 'Pending')))
   app.edit((w) => planNextDay(w, date))
+  const copied = app.data
   app.history.navigate(tomorrow)
   assert.ok(app.undo())
   assert.equal(
@@ -172,6 +227,49 @@ test('date switches keep shared matrix and destination rollover, not unrelated s
   assert.ok(app.undo())
   assert.deepEqual(app.data, original)
   assert.equal(app.history.current, undefined)
+  assert.ok(app.redo())
+  assert.ok(app.redo())
+  assert.deepEqual(app.data, copied)
+  assert.ok(app.undo())
+  app.history.navigate(date)
+  assert.equal(app.history.canRedo, false, 'cannot redo a rollover onto a hidden day')
+})
+
+test('redo across dates keeps independent matrix work, not dropped moves or dependent edits', () => {
+  const w = blank(date)
+  const item = makeTask('both', 'Schedule this')
+  w.tasks.push(item)
+  const app = fixture(w)
+  app.edit((w) => move(w, item.id, { place: date }))
+  app.edit((w) => w.tasks.push(makeTask('both', 'Depends on the move')))
+  const independent = makeTask('urgent', 'Independent')
+  app.edit((w) => w.tasks.push(independent))
+  for (let i = 0; i < 3; i++) assert.ok(app.undo())
+  app.history.navigate(tomorrow)
+  assert.ok(app.redo())
+  assert.deepEqual(app.data.tasks, [item, independent])
+  assert.equal(app.history.canRedo, false)
+  assert.ok(app.undo())
+  app.history.navigate()
+  assert.equal(app.history.canRedo, false)
+})
+
+test('redo refuses a stale list or journal before restoring any part of the edit', () => {
+  for (const stale of ['tasks', 'journal']) {
+    const app = fixture()
+    app.edit((w) => {
+      beginDay(w, date)
+      journalDay(w, date).note = 'Saved note'
+    })
+    assert.ok(app.undo())
+    const newer = structuredClone(app.data)
+    if (stale === 'tasks') newer.tasks.push(makeTask(date, 'Newer task'))
+    else journalDay(newer, date).note = 'Newer note'
+    const expected = structuredClone(newer)
+    assert.equal(app.history.redo(newer), false)
+    assert.deepEqual(newer, expected)
+    assert.equal(app.history.canRedo, false)
+  }
 })
 
 test('switching dates invalidates stale matrix edits behind a move to the hidden day', () => {

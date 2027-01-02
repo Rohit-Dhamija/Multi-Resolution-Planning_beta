@@ -1,4 +1,5 @@
 import { addDayTask, daySlot } from './dayActions.mjs'
+import { taskKeyboard } from './taskKeyboard.mjs'
 import { chromium } from 'playwright-core'
 import assert from 'node:assert/strict'
 import { mkdirSync } from 'node:fs'
@@ -106,7 +107,7 @@ try {
   await click('Back', dialog)
   await click('Back', dialog)
   assert.match(await dialog.locator('input[name=entry]').inputValue(), /make one new friend/i)
-  await click('Save so far', dialog)
+  await click('Save and finish', dialog)
   await click('Plan reminders')
   await dialog.getByRole('heading', { name: 'Plan reminders' }).waitFor()
   await shot('reviews')
@@ -245,37 +246,84 @@ try {
   const taskTitle = (name) => btn(name, outline)
   const selected = outline.locator('.task-line.selected button.task-label[aria-pressed=true]')
   const press = (key) => page.keyboard.press(key)
+  const focused = (locator) => locator.and(page.locator(':focus')).waitFor()
   const tasks = async () => {
     await saved()
     return (await store()).tasks
   }
   const originalTree = await tasks()
+  const longTitle = 'Compare the revised route and the original timetable before booking tickets. '
+    .repeat(4)
+    .trim()
+  const rename = field('Edit block title', outline)
+  await taskTitle('Record introduction').dblclick()
+  await rename.fill(longTitle)
+  await press('Enter')
+  await field('New task title', outline).press('Escape')
+  await page.evaluate(() => document.fonts.ready)
+  const wrapped = taskTitle(longTitle)
+  await wrapped.press('Escape')
+  const size = await wrapped.boundingBox()
+  assert.ok(size.height > 60)
+  await wrapped.dblclick()
+  const editing = await rename.boundingBox()
+  assert.equal(editing.width, size.width)
+  assert.equal(editing.height, size.height)
+  assert.ok(
+    await rename.evaluate((el) => el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth),
+  )
+  await rename.fill(longTitle + ' ' + longTitle)
+  assert.ok((await rename.boundingBox()).height > size.height)
+  await press('Escape')
+  await focused(wrapped)
+  await press('ControlOrMeta+z')
+  assert.deepEqual(await tasks(), originalTree)
   const subtaskInput = outline.getByRole('textbox', { name: 'Add subtask' })
   assert.equal(await subtaskInput.count(), 0)
   await btn('Add subtask', outline).first().click()
   assert.ok(await subtaskInput.evaluate((el) => el === document.activeElement))
   await press('Escape')
   assert.equal(await subtaskInput.count(), 0)
-  await taskTitle('Practice aloud').focus()
+  const practice = taskTitle('Practice aloud')
+  const editAtEnd = async () => {
+    await press('Enter')
+    await focused(rename)
+    const end = 'Practice aloud'.length
+    assert.deepEqual(await rename.evaluate((el) => [el.value, el.selectionStart, el.selectionEnd]), [
+      'Practice aloud',
+      end,
+      end,
+    ])
+  }
+  await practice.focus()
+  assert.equal(await selected.count(), 0)
   await press('Tab')
-  assert.equal(await selected.count(), 0)
-  await taskTitle('Practice aloud').press('Enter')
-  assert.equal(await selected.innerText(), 'Practice aloud')
-  assert.match(await outline.locator('.task-shortcuts').innerText(), /Tab.*(Ctrl\+D|⌘D).*Delete/)
+  await focused(practice)
+  const indented = (await tasks()).find((t) => t.title === 'Prepare for interview')
+  assert.equal(indented.steps[0].steps.at(-1).title, 'Practice aloud')
+  await press('ControlOrMeta+z')
+  assert.deepEqual(await tasks(), originalTree)
+  await practice.focus()
+  await editAtEnd()
   await press('Escape')
-  assert.equal(await selected.count(), 0)
-  await taskTitle('Practice aloud').click()
-  await press('Enter')
-  const rename = field('Edit block title', outline)
+  await focused(practice)
+  await press('Escape')
+  await press('Tab')
+  assert.ok(await practice.evaluate((el) => el !== document.activeElement))
+  assert.deepEqual(await tasks(), originalTree)
+  await practice.click()
+  assert.equal(await selected.innerText(), 'Practice aloud')
+  assert.ok(await outline.locator('.task-shortcuts').isVisible())
+  await editAtEnd()
   await rename.fill('Uncommitted')
   await press('ControlOrMeta+d')
   await press('Delete')
   assert.equal(await dialog.count(), 0)
   await press('Escape')
+  await focused(practice)
   assert.deepEqual(await tasks(), originalTree)
-  await taskTitle('Practice aloud').click()
   await press('ControlOrMeta+d')
-  assert.ok(await selected.evaluate((el) => el === document.activeElement))
+  await focused(selected)
   const duplicated = await tasks()
   const children = duplicated.find((t) => t.title === 'Prepare for interview').steps
   assert.equal(children.length, 3)
@@ -284,16 +332,15 @@ try {
   assert.deepEqual(
     children[2].steps.map((s) => [s.title, s.done, s.hours]),
     [
-      ['Record introduction', false, undefined],
-      ['Pick example', false, undefined],
+      ['Record introduction', false, '0.5'],
+      ['Pick example', true, '0.25'],
     ],
   )
-  assert.equal(await page.locator('.hours-total').innerText(), '1.75 h')
+  assert.equal(await page.locator('.hours-total').innerText(), '2.5 h')
   await press('Delete')
   await click('Cancel', dialog)
   assert.deepEqual(await tasks(), duplicated)
-  await taskTitle('Practice aloud').last().click()
-  await press('Delete')
+  await practice.last().press('Delete')
   await click('Delete', dialog)
   assert.deepEqual(await tasks(), originalTree)
   await press('ControlOrMeta+z')
@@ -312,7 +359,7 @@ try {
   await taskTitle('Submit application').click()
   await press('Tab')
   assert.equal(await selected.innerText(), 'Submit application')
-  assert.ok(await selected.evaluate((el) => el === document.activeElement))
+  await focused(selected)
   assert.equal(
     (await tasks()).find((t) => t.title === 'Prepare for interview').steps.at(-1).title,
     'Submit application',
@@ -473,6 +520,7 @@ try {
     beforeMove.filter((t) => t.place === '2027-12-31'),
   )
   console.log('PASS: Parallel, editor nesting, move undo, reduced motion and deferred work across New Year')
+  await taskKeyboard(app, url, key)
   assert.deepEqual(errors, [])
   console.log(
     'PASS: nested tasks, time subtotals and journal search, carry forward with unrelated work preserved, shared matrix drag, manual carry deduplication, restart',

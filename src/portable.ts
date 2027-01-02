@@ -1,4 +1,5 @@
 import { longDate } from './calendar.ts'
+import type { Layer } from './horizons.ts'
 import { type Block, type Page, type Workspace, decode, workspaceVersion } from './workspace.ts'
 
 type Loaded = { data: string | null; path: string; error?: string; recovery?: string }
@@ -45,6 +46,31 @@ export function loadExamples(fresh: boolean) {
   if (fresh) rememberExamples(true)
   return fresh
 }
+
+const dayZoomKey = 'multi-resolution-planning.ui.day-zoom'
+const planZoomKey = (layer: Layer) => `multi-resolution-planning.ui.plan-zoom.${layer}`
+export const dayZoomRange = { min: 80, max: 125 }
+export const planZoomRange = { min: 50, max: 125 }
+function loadZoom(name: string, range: { min: number; max: number }) {
+  try {
+    const value = Number(localStorage.getItem(name))
+    if (Number.isInteger(value) && value >= range.min && value <= range.max) return value
+  } catch {
+    // Local preferences may be unavailable even when the desktop workspace is writable.
+  }
+  return 100
+}
+function rememberZoom(name: string, value: number) {
+  try {
+    localStorage.setItem(name, String(value))
+  } catch {
+    // Keep the current scale for this session.
+  }
+}
+export const loadDayZoom = () => loadZoom(dayZoomKey, dayZoomRange)
+export const rememberDayZoom = (value: number) => rememberZoom(dayZoomKey, value)
+export const loadPlanZoom = (layer: Layer) => loadZoom(planZoomKey(layer), planZoomRange)
+export const rememberPlanZoom = (layer: Layer, value: number) => rememberZoom(planZoomKey(layer), value)
 
 let lastWebValue: string | null = null
 let webLoadError: string | undefined

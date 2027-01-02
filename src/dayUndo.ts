@@ -39,15 +39,62 @@ function difference(old: Outline, next: Outline, date: string): DayEdit | undefi
   }
 }
 
+// Keep the displaced rows as the inverse edit. Replaying the original command
+// could create different IDs (copies, meal anchors, or moved work records).
+function apply(w: Outline, { places, before, after, journal }: DayEdit): DayEdit | undefined {
+  const displaced = [...w.tasks.entries()].filter(([, task]) => places.has(task.place))
+  if (
+    JSON.stringify(displaced.map(([, task]) => task)) !== after ||
+    (journal && JSON.stringify(w.days[journal.date]) !== JSON.stringify(journal.after))
+  )
+    return
+  if (places.size) {
+    w.tasks = w.tasks.filter((task) => !places.has(task.place))
+    for (const [index, task] of before) w.tasks.splice(index, 0, task)
+  }
+  if (journal) {
+    if (journal.before) w.days[journal.date] = journal.before
+    else delete w.days[journal.date]
+  }
+  return {
+    places,
+    before: displaced,
+    after: JSON.stringify(before.map(([, task]) => task)),
+    journal: journal && { date: journal.date, before: journal.after, after: journal.before },
+  }
+}
+
+// Both stacks are consumed from the end. Discarding a move also invalidates
+// dependent edits on the other end of the move, even in a shared quadrant.
+function visibleHistory(stack: DayEdit[], date?: string) {
+  if (!date) return []
+  const stale = new Set<string>()
+  return stack
+    .reverse()
+    .filter(({ journal, places }) => {
+      const visible = journal ? journal.date === date : places.has(date) || [...places].every(isMatrix)
+      if (visible && ![...places].some((place) => stale.has(place))) return true
+      for (const place of places) stale.add(place)
+      return false
+    })
+    .reverse()
+}
+
 export class DayUndo {
   private stack: DayEdit[] = []
+  private future: DayEdit[] = []
   private typing?: { start: Outline; entry?: DayEdit }
 
   get current() {
     return this.typing?.entry ?? this.stack.at(-1)
   }
 
+  get canRedo() {
+    return !this.typing?.entry && this.future.length > 0
+  }
+
   private push(entry: DayEdit) {
+    this.future = []
     this.stack.push(entry)
     if (this.stack.length > 20) this.stack.shift()
   }
@@ -75,45 +122,38 @@ export class DayUndo {
   // receiving the copies, not the previous day's unchanged outline.
   navigate(date?: string) {
     this.endTyping()
-    if (!date) {
-      this.stack = []
-      return
-    }
-    // If a discarded move touched the matrix, earlier edits to that quadrant
-    // depend on the move being undone first. Don't offer stale undo actions.
-    const stale = new Set<string>()
-    this.stack = this.stack
-      .reverse()
-      .filter(({ journal, places }) => {
-        const visible = journal ? journal.date === date : places.has(date) || [...places].every(isMatrix)
-        if (visible && ![...places].some((place) => stale.has(place))) return true
-        for (const place of places) stale.add(place)
-        return false
-      })
-      .reverse()
+    this.stack = visibleHistory(this.stack, date)
+    this.future = visibleHistory(this.future, date)
   }
 
-  // The move toast can outlive navigation and can be used after a note edit.
-  // Never replace a list or journal entry which no longer matches the edit.
+  // A toast can undo a move after a note edit or even after navigation. Only
+  // an edit still in this view's history can become a redo in this view.
   restore(w: Outline, entry: DayEdit) {
-    const { places, before, after, journal } = entry
-    if (
-      JSON.stringify(w.tasks.filter((task) => places.has(task.place))) !== after ||
-      (journal && JSON.stringify(w.days[journal.date]) !== JSON.stringify(journal.after))
-    ) {
+    this.endTyping()
+    const inverse = apply(w, entry)
+    if (!inverse) {
       if (entry === this.current) this.navigate()
       return false
     }
-    if (places.size) {
-      w.tasks = w.tasks.filter((task) => !places.has(task.place))
-      for (const [index, task] of before) w.tasks.splice(index, 0, task)
+    const index = this.stack.indexOf(entry)
+    if (index >= 0) {
+      this.stack.splice(index, 1)
+      this.future.push(inverse)
     }
-    if (journal) {
-      if (journal.before) w.days[journal.date] = journal.before
-      else delete w.days[journal.date]
-    }
+    return true
+  }
+
+  redo(w: Outline) {
     this.endTyping()
-    this.stack = this.stack.filter((edit) => edit !== entry)
+    const entry = this.future.at(-1)
+    if (!entry) return false
+    const inverse = apply(w, entry)
+    if (!inverse) {
+      this.future = []
+      return false
+    }
+    this.future.pop()
+    this.stack.push(inverse)
     return true
   }
 }

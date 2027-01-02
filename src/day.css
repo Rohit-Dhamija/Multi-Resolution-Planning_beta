@@ -304,7 +304,7 @@ button.disclosure:not(:disabled):hover {
   cursor: text;
   user-select: text;
 }
-.task-line .task-label:hover:not(:disabled) {
+.task-line button.task-label:hover:not(:disabled) {
   background: transparent;
 }
 .block-toggle > .task-line .task-label {
@@ -314,12 +314,18 @@ button.disclosure:not(:disabled):hover {
   text-decoration: line-through;
   color: var(--muted);
 }
-.task-line input.rename-inline {
-  flex: 1;
-  height: 31px;
-  padding: 4px;
-  font-size: 14px;
-  min-width: 28px;
+.task-line textarea.task-label.rename-inline {
+  field-sizing: content;
+  resize: none;
+  overflow: hidden;
+  background: #3984ef26;
+  box-shadow: inset 0 0 0 1px #3984ef80;
+  text-decoration: none;
+  color: var(--ink);
+}
+.task-line .rename-inline::selection {
+  background: #215ec2;
+  color: white;
 }
 .item-tools {
   display: flex;
@@ -336,6 +342,35 @@ button.disclosure:not(:disabled):hover {
 .item-tools button svg.lucide {
   width: 16px;
   height: 16px;
+}
+.task-line .item-tools button.insert-sibling {
+  color: var(--green);
+}
+@media (hover: hover) {
+  .task-line:not(:hover, :focus-within, .selected) .item-tools .insert-sibling {
+    opacity: 0;
+  }
+}
+.sibling-draft {
+  padding-left: 27px;
+}
+.sibling-draft::before {
+  content: '';
+  width: 14px;
+  height: 14px;
+  border: 1px solid var(--muted);
+  border-radius: 3px;
+  flex: none;
+}
+@media screen {
+  .task.pending-cut {
+    background: color-mix(in srgb, var(--muted) 10%, transparent);
+    border-radius: 5px;
+    filter: grayscale(1);
+  }
+  .task.pending-cut .task-line > button.task-label {
+    color: var(--muted);
+  }
 }
 .task-line:hover > .item-tools button.icon,
 .task-line:focus-within > .item-tools button.icon,
@@ -796,7 +831,7 @@ button.focus-log:hover:not(:disabled) {
     padding-inline: 8px;
     text-wrap: balance;
   }
-  .item-tools button.icon:not(:last-child, .schedule-task) {
+  .item-tools button.icon:not(:last-child, .schedule-task, .insert-sibling) {
     display: none;
   }
   .task-details .task-line .task-label {
@@ -895,6 +930,86 @@ button.focus-log:hover:not(:disabled) {
   }
   .daily-grid .card {
     padding: 12px 13px;
+  }
+}
+@media screen and (min-width: 841px) {
+  .day-heading {
+    grid-template-columns: minmax(438px, 1.04fr) minmax(0, 1fr);
+  }
+  .day-summary {
+    flex-wrap: nowrap;
+  }
+  .day-date h1 {
+    text-wrap: balance;
+  }
+}
+@media screen {
+  /* The grid and column wrappers become display: contents on smaller screens. */
+  .daily-column > .card {
+    zoom: var(--day-scale, 1);
+    container: day-card / inline-size;
+  }
+  .daily-column > .card dialog {
+    zoom: calc(1 / var(--day-scale, 1));
+  }
+  @container day-card (max-width: 370px) {
+    .quadrants {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .task-line {
+      gap: 4px;
+    }
+    .task-details {
+      margin-left: 5px;
+      padding-left: 8px;
+    }
+    .task-details.deep {
+      margin-left: 1px;
+      padding-left: 3px;
+    }
+    .task-line .hours-input input:not([type='checkbox']) {
+      width: 41px;
+      padding-inline: 2px;
+    }
+    .focus-log {
+      white-space: normal;
+      gap: 5px;
+      padding-inline: 7px;
+    }
+    .hours-total {
+      white-space: nowrap;
+    }
+  }
+  .plan-body .task-list {
+    container: outline / inline-size;
+  }
+  @container (max-width: 350px) {
+    .task-line {
+      flex-wrap: wrap;
+      row-gap: 0;
+    }
+    .task-line .task-label {
+      flex-basis: min(60px, 50%);
+    }
+    .task-line .item-tools {
+      margin-left: auto;
+    }
+    .task-details.deep {
+      margin-left: 1px;
+      padding-left: 3px;
+    }
+  }
+  /* At deep indents move hours and actions together, not just the menu icon. */
+  @container outline (max-width: 245px) {
+    .task-line:has(.task-time, .task-subtotal) .task-label {
+      flex-basis: calc(100% - 48px);
+    }
+    .task-line :is(.task-time, .task-subtotal) {
+      margin-left: auto;
+    }
+    .task-line :is(.task-time, .task-subtotal) + .item-tools {
+      margin-left: 0;
+    }
   }
 }
 @media (forced-colors: active) {

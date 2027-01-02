@@ -185,7 +185,7 @@ export function DividerEditor({
         </label>
         {!bar && (
           <p className="hint">
-            Adds a thin line after the ungrouped rows. Use the row arrows in Timeline to move it.
+            Adds a divider after the ungrouped rows. Use the row arrows in Timeline to move it.
           </p>
         )}
         <ErrorLine error={error} />

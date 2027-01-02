@@ -10,6 +10,7 @@ import { ErrorLine, IconButton, PlannerContext } from './ui.tsx'
 import { Daily } from './Daily.tsx'
 import { DayUndo, type DayEdit } from './dayUndo.ts'
 import { useUndoShortcut } from './useUndoShortcut.ts'
+import { usePageZoom } from './usePageZoom.ts'
 import { Plans } from './Plans.tsx'
 import { ExportDay, Files, Journal, Restore, ReviewAlerts, Reviews } from './Tools.tsx'
 import { Pomodoro } from './Pomodoro.tsx'
@@ -116,20 +117,32 @@ function App({ workspace }: { workspace: Workspace }) {
     setData(next)
     return entry
   }
-  function undo(entry: DayEdit, outline?: string) {
+  function applyDayHistory(restore: (w: Workspace) => boolean) {
     try {
       edit((w) => {
-        if ((outline && JSON.stringify(w.tasks) !== outline) || !dayHistory.restore(w, entry))
-          throw Error('The outline changed. Your latest edits were kept.')
+        if (!restore(w)) throw Error('The outline changed. Your latest edits were kept.')
       }, false)
-      toastState((current) => (current?.undo === entry ? undefined : current))
+      return true
     } catch (e) {
       notify(message(e))
+      return false
     }
   }
-  const last = page === 'daily' && !error && dayHistory.current
+  function undo(entry: DayEdit, outline?: string) {
+    if (
+      applyDayHistory(
+        (w) => (!outline || JSON.stringify(w.tasks) === outline) && dayHistory.restore(w, entry),
+      )
+    )
+      toastState((current) => (current?.undo === entry ? undefined : current))
+  }
+  const zoomSurface = usePageZoom(page, docked)
+  const dayActive = page === 'daily' && !error && !panel && !docked
+  const last = dayActive && dayHistory.current
   const undoDay = last ? () => undo(last) : undefined
-  useUndoShortcut(!!undoDay && !panel && !docked, () => undoDay?.())
+  const redoDay =
+    dayActive && dayHistory.canRedo ? () => applyDayHistory((w) => dayHistory.redo(w)) : undefined
+  useUndoShortcut(undoDay, redoDay)
   const save = useCallback(() => {
     if (!dirty.current) return true
     const err = persist(latest.current)
@@ -251,6 +264,7 @@ function App({ workspace }: { workspace: Workspace }) {
         data,
         edit,
         undoDay,
+        redoDay,
         navigate,
         notify,
         download,
@@ -297,9 +311,13 @@ function App({ workspace }: { workspace: Workspace }) {
               </div>
             )}
             <ReviewAlerts open={() => open('reviews')} paused={!!panel || !!tour || docked} />
-            <div className={page === 'daily' ? 'day-canvas' : 'plan-canvas'}>
+            <div
+              className={page === 'daily' ? 'day-canvas' : 'plan-canvas'}
+              ref={page === 'daily' ? undefined : zoomSurface}
+            >
               {page === 'daily' ? (
                 <div
+                  ref={zoomSurface}
                   className="day-content"
                   onFocus={(e) => {
                     if (e.target.matches('textarea.note-ink, .hours-input input'))

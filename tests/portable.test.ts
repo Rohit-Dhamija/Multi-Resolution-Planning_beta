@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
-import { loadExamples, loadWorkspace, persist, rememberExamples } from '../src/portable.ts'
+import {
+  loadDayZoom,
+  loadExamples,
+  loadPlanZoom,
+  loadWorkspace,
+  persist,
+  rememberDayZoom,
+  rememberExamples,
+  rememberPlanZoom,
+} from '../src/portable.ts'
 import { blank, decode } from '../src/workspace.ts'
 
 const key = 'multi-resolution-planning.workspace'
@@ -25,6 +34,56 @@ function browser(t: TestContext) {
   return items
 }
 
+test('Day zoom uses a bounded device preference, never workspace or backup data', (t) => {
+  const items = browser(t)
+  const saved = JSON.stringify(blank('2027-01-01'))
+  items.set(key, saved)
+  assert.equal(loadDayZoom(), 100)
+  for (const value of [80, 105, 125]) {
+    rememberDayZoom(value)
+    assert.equal(loadDayZoom(), value)
+  }
+  assert.deepEqual(
+    [...items],
+    [
+      [key, saved],
+      ['multi-resolution-planning.ui.day-zoom', '125'],
+    ],
+  )
+  for (const bad of ['79', '126', '110.5', '100px', 'Infinity']) {
+    items.set('multi-resolution-planning.ui.day-zoom', bad)
+    assert.equal(loadDayZoom(), 100)
+  }
+})
+
+test('Gantt overview zoom is bounded and local to each tab, separate from Day and plan data', (t) => {
+  const items = browser(t)
+  const saved = JSON.stringify(blank('2027-01-01'))
+  items.set(key, saved)
+  const layers = ['vision', 'projects', 'monthly'] as const
+  assert.deepEqual(layers.map(loadPlanZoom), [100, 100, 100])
+  assert.deepEqual([...items], [[key, saved]])
+  rememberDayZoom(90)
+  rememberPlanZoom('vision', 50)
+  rememberPlanZoom('projects', 74)
+  rememberPlanZoom('monthly', 125)
+  assert.deepEqual(layers.map(loadPlanZoom), [50, 74, 125])
+  assert.deepEqual(
+    [...items],
+    [
+      [key, saved],
+      ['multi-resolution-planning.ui.day-zoom', '90'],
+      ['multi-resolution-planning.ui.plan-zoom.vision', '50'],
+      ['multi-resolution-planning.ui.plan-zoom.projects', '74'],
+      ['multi-resolution-planning.ui.plan-zoom.monthly', '125'],
+    ],
+  )
+  for (const bad of ['49', '126', '80.5', '75%', 'Infinity']) {
+    items.set('multi-resolution-planning.ui.plan-zoom.projects', bad)
+    assert.deepEqual(layers.map(loadPlanZoom), [50, 100, 125])
+  }
+})
+
 test('example visibility is a local preference independent of the workspace and its version', (t) => {
   const items = browser(t)
   const saved = JSON.stringify(blank('2027-01-01'))
@@ -44,11 +103,15 @@ test('example visibility is a local preference independent of the workspace and 
   assert.equal(items.has(previous), false)
 })
 
-test('a blocked example preference falls back to the initial visibility without throwing', (t) => {
+test('blocked display preferences fall back to defaults without throwing', (t) => {
   const denied = () => {
     throw Error('Preference storage unavailable')
   }
   stub(t, 'localStorage', { getItem: denied, setItem: denied, removeItem: denied })
+  assert.equal(loadDayZoom(), 100)
+  rememberDayZoom(120)
+  assert.equal(loadPlanZoom('monthly'), 100)
+  rememberPlanZoom('monthly', 60)
   assert.equal(loadExamples(true), true)
   assert.equal(loadExamples(false), false)
   rememberExamples(false)

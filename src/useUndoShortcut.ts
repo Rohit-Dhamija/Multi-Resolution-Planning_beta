@@ -1,9 +1,20 @@
 import { useEffect, useEffectEvent } from 'react'
 
-// Both chart modes and the day view use their own existing undo action. Never
-// intercept native text history, a dialog's draft, or an in-progress drag.
-export function useUndoShortcut(enabled: boolean, undo: () => void) {
-  const apply = useEffectEvent(undo)
+// Use only the active view's history. Never intercept native text history,
+// a dialog's draft, or an in-progress drag.
+export function useUndoShortcut(undo?: () => void, redo?: () => void) {
+  const enabled = !!(undo || redo)
+  const apply = useEffectEvent((e: KeyboardEvent) => {
+    const key = e.key.toLowerCase()
+    const undoKey = !e.shiftKey && key === 'z'
+    const redoKey = (e.ctrlKey && !e.shiftKey && key === 'y') || (e.metaKey && e.shiftKey && key === 'z')
+    const action = undoKey ? undo : redoKey ? redo : undefined
+    if (!action || document.querySelector('dialog[open], .timer-docked')) return
+    const target = e.target instanceof Element ? e.target : document.activeElement
+    if (target?.closest('textarea, input:not([type=checkbox]), [contenteditable], .cm-editor')) return
+    e.preventDefault()
+    action()
+  })
   useEffect(() => {
     if (!enabled) return
     // Starting HTML drag-and-drop cancels pointer events; its drag stays live.
@@ -18,17 +29,11 @@ export function useUndoShortcut(enabled: boolean, undo: () => void) {
         e.repeat ||
         pressed ||
         dragging ||
-        !(e.ctrlKey || e.metaKey) ||
-        e.altKey ||
-        e.shiftKey ||
-        e.key.toLowerCase() !== 'z' ||
-        document.querySelector('dialog[open], .timer-docked')
+        e.ctrlKey === e.metaKey ||
+        e.altKey
       )
         return
-      const target = e.target instanceof Element ? e.target : document.activeElement
-      if (target?.closest('textarea, input:not([type=checkbox]), [contenteditable], .cm-editor')) return
-      e.preventDefault()
-      apply()
+      apply(e)
     }
     const controller = new AbortController()
     const capture = { capture: true, signal: controller.signal }
